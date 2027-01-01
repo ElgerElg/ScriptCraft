@@ -49,6 +49,10 @@ window.SC_DOCS.syntax = {
       "struct-define-keybind": {
         ru: "Добавлена система пользовательских элементов управления в ванильных «Настройки → Управление → Назначение клавиш» (`define keybind \"<id>\":` с `name`, `category`, `default` для клавиш и кнопок мыши, `in_gui`, сохранением переназначений и живым `/sc reload` без перезапуска, событиями `on keybind [release|hold] \"<id>\":` и условием `player is pressing keybind \"<id>\"`), а также **живое чтение ЛЮБОЙ привязки клавиши или мыши клиента (ванильной, любого мода или кастомной) по ID в реальном времени**: 0-мс клиентские плейсхолдеры `%keybind:<id>%`, `%keybind_short:<id>%`, `%keybind_code:<id>%`, `%key:<id>%` в HUD, GUI, 3D-экранах и вейпоинтах (обновляются мгновенно при смене в «Управлении»!) + серверные выражения `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player` и `all keybinds of player`.",
         en: "Added custom keybinds directly inside Minecraft's vanilla Options → Controls → Key Binds (`define keybind \"<id>\":` with `name`, `category`, keyboard/mouse `default`, `in_gui`, persistent rebinds, hot `/sc reload` without restart, `on keybind [release|hold] \"<id>\":` events, and `player is pressing keybind \"<id>\"` condition), plus **real-time querying of ANY client key or mouse binding (vanilla, any installed mod, or custom) by ID**: zero-latency client placeholders `%keybind:<id>%`, `%keybind_short:<id>%`, `%keybind_code:<id>%`, `%key:<id>%` across HUD, GUI, 3D screens, and waypoints (updating instantly when rebound in Controls!) alongside server expressions `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player`, and `all keybinds of player`."
+      },
+      "expr-property": {
+        ru: "Добавлена полная арифметика и сброс ко ВСЕМ изменяемым числовым свойствам игроков и сущностей: `add <N> to <свойство> of <цель>`, `remove|subtract <N> from <свойство> of <цель>`, `increase|decrease|multiply|divide <свойство> of <цель> by <N>`, `set <свойство> of <цель> to <N>` и `reset <свойство> of <цель>` (включая притяжательные формы `player's max health` и работу на мобах!). Поддерживаются `health`, `max health`, `food`/`hunger`, `saturation`, `level`/`xp level`, `xp`/`experience`, `air`/`oxygen`, `absorption`, `walk speed`, `fly speed`, `fire ticks`, `fall distance`, `x`, `y`, `z`, `yaw`, `pitch`, `body yaw`, `head yaw`, `scale`, `visual scale`, `reach`, `step height`, `gravity`, `armor`, `attack damage`, `selected slot` и `hotbar slot`.",
+        en: "Added full arithmetic and reset actions across ALL mutable numeric player and entity properties: `add <N> to <property> of <target>`, `remove|subtract <N> from <property> of <target>`, `increase|decrease|multiply|divide <property> of <target> by <N>`, `set <property> of <target> to <N>`, and `reset <property> of <target>` (including possessive `player's max health` and living entities/mobs!). Covers `health`, `max health`, `food`/`hunger`, `saturation`, `level`/`xp level`, `xp`/`experience`, `air`/`oxygen`, `absorption`, `walk speed`, `fly speed`, `fire ticks`, `fall distance`, `x`, `y`, `z`, `yaw`, `pitch`, `body yaw`, `head yaw`, `scale`, `visual scale`, `reach`, `step height`, `gravity`, `armor`, `attack damage`, `selected slot`, and `hotbar slot`."
       }
     },
     "1.5.7": {
@@ -3278,23 +3282,58 @@ send "&c&mСтарая цена: 100 &r&aНовая: 50" to player`,
       "uuid of <target>",
       "tool of <target>",
       "held item of <target>",
-      "number of all players"
+      "number of all players",
+      "add <N> to <numeric_prop> of <target>  |  add <N> to <target>'s <numeric_prop>",
+      "remove|subtract <N> from <numeric_prop> of <target>  |  remove|subtract <N> from <target>'s <numeric_prop>",
+      "increase|decrease|multiply|divide <numeric_prop> of <target> by <N>",
+      "set <numeric_prop> of <target> to <N>  |  reset <numeric_prop> of <target>"
     ],
     desc: {
-      ru: "Значение свойства первого игрока цели (нет игрока — `<none>` / условие ложно). Пишется в `if`, в `set {переменная} to ...` и в `add ... to {переменная}`, а также в конце эффектов вроде `heal player by health of player`. `gamemode` — текст `survival`/`creative`/`adventure`/`spectator`. `held item` — id предмета в руке или `minecraft:air`. `number of all players` — сколько игроков онлайн (то же, что `number of online players`).",
-      en: "The property of the first player of the target (no player — `<none>` / the condition is false). Use it in `if`, in `set {variable} to ...` and `add ... to {variable}`, and at the end of effects such as `heal player by health of player`. `gamemode` is the text `survival`/`creative`/`adventure`/`spectator`. `held item` is the id in the hand or `minecraft:air`. `number of all players` is the online count (same as `number of online players`)."
+      ru: "Значение свойства первого игрока или сущности цели (нет цели — `<none>` / условие ложно). Пишется в `if`, в `set {переменная} to ...` и в `add ... to {переменная}`, а также в конце эффектов вроде `heal player by health of player`.\n• **Прямая арифметика над ВСЕМИ числовыми свойствами (v1.5.8):** к любому изменяемому числовому свойству (`health`, `max health`, `food`/`hunger`, `saturation`, `level`/`xp level`, `xp`/`experience`, `air`/`oxygen`, `absorption`, `walk speed`, `fly speed`, `fire ticks`, `fall distance`, `x`, `y`, `z`, `yaw`, `pitch`, `body yaw`, `head yaw`, `scale`, `visual scale`, `reach`, `step height`, `gravity`, `armor`, `attack damage`, `selected slot`, `hotbar slot`) теперь можно напрямую прибавлять, вычитать, умножать, делить, задавать и сбрасывать: `add 20 to max health of player`, `remove 4 from player's max health`, `increase walk speed of player by 0.05`, `multiply max health of player by 2`, `add 5 to y of player`, `reset max health of player` (поддерживаются также мобы/сущности для общих свойств вроде `health`, `max health`, `absorption`, `x`/`y`/`z`, `scale`, `armor`).\n• `gamemode` — текст `survival`/`creative`/`adventure`/`spectator`. `held item` — id предмета в руке или `minecraft:air`. `number of all players` — сколько игроков онлайн (то же, что `number of online players`).",
+      en: "The property of the first player or entity of the target (no match — `<none>` / false condition). Use it in `if`, `set {variable} to ...`, `add ... to {variable}`, and inside effects such as `heal player by health of player`.\n• **Direct arithmetic on ALL numeric properties (v1.5.8):** any mutable numeric property (`health`, `max health`, `food`/`hunger`, `saturation`, `level`/`xp level`, `xp`/`experience`, `air`/`oxygen`, `absorption`, `walk speed`, `fly speed`, `fire ticks`, `fall distance`, `x`, `y`, `z`, `yaw`, `pitch`, `body yaw`, `head yaw`, `scale`, `visual scale`, `reach`, `step height`, `gravity`, `armor`, `attack damage`, `selected slot`, `hotbar slot`) now supports direct `add ... to`, `remove|subtract ... from`, `increase|decrease|multiply|divide ... by`, `set ... to`, and `reset` (in both `<prop> of <target>` and `<target>'s <prop>` forms, including mobs/entities for shared properties such as `health`, `max health`, `absorption`, `x`/`y`/`z`, `scale`, `armor`).\n• `gamemode` is `survival`/`creative`/`adventure`/`spectator`. `held item` is the held item ID or `minecraft:air`. `number of all players` is the online player count (same as `number of online players`)."
     },
-    example: `# Чтение свойств игрока в переменные и условия
+    example: {
+      ru: `# Чтение и прямая арифметика свойств игрока и сущностей
 set {-hp} to health of player
 set {-world} to world of player
 set {-gm} to gamemode of player
 send "&7Мир: &f%{-world}% &7| Режим: &e%{-gm}% &7| HP: &c%{-hp}%" to player
+
+# Прибавление, вычитание, умножение и сброс числовых свойств напрямую!
+add 20 to max health of player
+add 20 to player's health
+add 0.05 to walk speed of player
+remove 4 from food of player
+add 5 to y of player
+multiply max health of player by 1.5
+reset walk speed of player
 
 if health of player < max health of player:
 	heal player by 4
 
 if number of all players >= 5:
 	broadcast "&aНа сервере уже достаточно игроков для старта!"`,
+      en: `# Reading and direct arithmetic on player & entity properties
+set {-hp} to health of player
+set {-world} to world of player
+set {-gm} to gamemode of player
+send "&7World: &f%{-world}% &7| Mode: &e%{-gm}% &7| HP: &c%{-hp}%" to player
+
+# Add, subtract, multiply, and reset numeric properties directly!
+add 20 to max health of player
+add 20 to player's health
+add 0.05 to walk speed of player
+remove 4 from food of player
+add 5 to y of player
+multiply max health of player by 1.5
+reset walk speed of player
+
+if health of player < max health of player:
+	heal player by 4
+
+if number of all players >= 5:
+	broadcast "&aEnough players are online to start!"`
+    },
     since: "0.2.0", related: ["eff-set-health","cond-compare","ph-online","expr-random","expr-location"]
   },
   {

@@ -488,6 +488,11 @@ public final class StudioAutocomplete {
         eff("unlock perspective of player", "unlock|reset perspective [of <цель>]", "разблокировать переключение перспективы F5", "unlock reset perspective f5 camera разблокировать перспективу");
         eff("stop cutscene of player", "stop cutscene of <цель>", "остановить катсцену / CCTV / 3rd-person камеру и вернуть F5 и чанки", "stop cutscene camera cctv third_person");
 
+        eff("add $0 to max health of player", "add <N> to <свойство> of <цель> (max health, health, food, walk speed, y, yaw, scale...)", "прибавить число к любому числовому свойству игрока или моба", "add increase max health food saturation level xp air absorption walk fly speed y yaw pitch scale reach armor свойство");
+        eff("remove $0 from max health of player", "remove|subtract <N> from <свойство> of <цель>", "вычесть число из любого числового свойства игрока или моба", "remove subtract decrease max health food speed absorption свойство");
+        eff("multiply walk speed of player by $0", "multiply|divide <свойство> of <цель> by <N>", "умножить/разделить любое числовое свойство игрока или моба", "multiply divide max health walk speed scale свойство");
+        eff("reset max health of player", "reset <свойство> of <цель>", "сбросить числовое свойство игрока или моба к стандартному", "reset max health walk speed fly speed absorption fire ticks свойство");
+
         // 3D GeckoLib / Blockbench мобы, оружие, блоки, NPC и Props (аттачи на костях)
         eff("spawn geo entity \"$0\" at player", "spawn geo entity \"<ns:id>\" at <лок>", "призвать 3D Geo-моба/босса/турель", "spawn geo entity mob boss turret prop 3d geckolib");
         eff("play geo animation \"$0\" on last spawned entity", "play geo animation \"<клип>\" on <сущность> [loop]", "запустить 3D-анимацию моба", "play geo animation entity boss geckolib");

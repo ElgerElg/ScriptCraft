@@ -3180,6 +3180,301 @@ public final class Effects {
         }
     }
 
+    /**
+     * Универсальная арифметическая модификация всех числовых свойств игрока и сущностей (v1.5.8):
+     * add/remove/subtract/increase/decrease/multiply/divide/set/reset для
+     * health, max_health, food, saturation, level, xp, air, absorption, walk_speed, fly_speed,
+     * fire_ticks, fall_distance, x, y, z, yaw, pitch, body_yaw, head_yaw, scale, visual_scale,
+     * reach, step_height, gravity, armor, attack_damage, selected_slot, hotbar_slot.
+     */
+    public record ModifyNumericProperty(
+            String prop,
+            String op,
+            EntityTarget target,
+            @Nullable Expression valueExpr
+    ) implements Action {
+        private static double applyOp(double cur, double val, String op) {
+            return switch (op) {
+                case "set" -> val;
+                case "add" -> cur + val;
+                case "sub" -> cur - val;
+                case "mul" -> cur * val;
+                case "div" -> Math.abs(val) < 1.0e-9D ? cur : cur / val;
+                default -> cur;
+            };
+        }
+
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            boolean isReset = "reset".equals(op);
+            double val = (isReset || valueExpr == null) ? 0.0D : number(valueExpr, ctx);
+            if (!Double.isFinite(val)) {
+                return;
+            }
+            for (Entity e : target.resolve(ctx)) {
+                LivingEntity le = e instanceof LivingEntity l ? l : null;
+                ServerPlayer sp = e instanceof ServerPlayer p ? p : null;
+                switch (prop) {
+                    case "health" -> {
+                        if (le == null) break;
+                        double next = isReset ? le.getMaxHealth() : applyOp(le.getHealth(), val, op);
+                        le.setHealth((float) Math.max(0.0D, Math.min(le.getMaxHealth(), next)));
+                    }
+                    case "max_health" -> {
+                        if (le == null) break;
+                        AttributeInstance attr = le.getAttribute(Attributes.MAX_HEALTH);
+                        if (attr == null) break;
+                        double cur = attr.getBaseValue();
+                        double def = attr.getAttribute().getDefaultValue();
+                        double next = isReset ? def : applyOp(cur, val, op);
+                        next = Math.max(1.0D, Math.min(2048.0D, next));
+                        attr.setBaseValue(next);
+                        if (le.getHealth() > next) {
+                            le.setHealth((float) next);
+                        }
+                    }
+                    case "food" -> {
+                        if (sp == null) break;
+                        int cur = sp.getFoodData().getFoodLevel();
+                        int next = isReset ? 20 : (int) Math.round(applyOp(cur, val, op));
+                        sp.getFoodData().setFoodLevel(Math.max(0, Math.min(20, next)));
+                    }
+                    case "saturation" -> {
+                        if (sp == null) break;
+                        FoodData fd = sp.getFoodData();
+                        double next = isReset ? Math.min(5.0D, fd.getFoodLevel()) : applyOp(fd.getSaturationLevel(), val, op);
+                        fd.setSaturation((float) Math.max(0.0D, Math.min(fd.getFoodLevel(), next)));
+                    }
+                    case "level" -> {
+                        if (sp == null) break;
+                        if (isReset) {
+                            sp.setExperienceLevels(0);
+                        } else if ("add".equals(op) || "sub".equals(op)) {
+                            int delta = (int) Math.round("add".equals(op) ? val : -val);
+                            int clamped = Math.max(0, sp.experienceLevel + delta);
+                            sp.setExperienceLevels(clamped);
+                        } else {
+                            int next = (int) Math.round(applyOp(sp.experienceLevel, val, op));
+                            sp.setExperienceLevels(Math.max(0, next));
+                        }
+                    }
+                    case "xp" -> {
+                        if (sp == null) break;
+                        if (isReset) {
+                            sp.setExperienceLevels(0);
+                            sp.setExperiencePoints(0);
+                            sp.totalExperience = 0;
+                        } else if ("add".equals(op) && val >= 0) {
+                            sp.giveExperiencePoints((int) Math.round(val));
+                        } else {
+                            int next = Math.max(0, (int) Math.round(applyOp(sp.totalExperience, val, op)));
+                            sp.setExperienceLevels(0);
+                            sp.setExperiencePoints(0);
+                            sp.totalExperience = 0;
+                            if (next > 0) {
+                                sp.giveExperiencePoints(next);
+                            }
+                        }
+                    }
+                    case "air" -> {
+                        int maxAir = e.getMaxAirSupply();
+                        int next = isReset ? maxAir : (int) Math.round(applyOp(e.getAirSupply(), val, op));
+                        e.setAirSupply(Math.max(0, Math.min(maxAir, next)));
+                    }
+                    case "absorption" -> {
+                        if (le == null) break;
+                        double next = isReset ? 0.0D : applyOp(le.getAbsorptionAmount(), val, op);
+                        le.setAbsorptionAmount((float) Math.max(0.0D, Math.min(2048.0D, next)));
+                    }
+                    case "walk_speed" -> {
+                        if (sp == null) break;
+                        double cur = sp.getAbilities().getWalkingSpeed();
+                        double next = isReset ? 0.1D : applyOp(cur, val, op);
+                        sp.getAbilities().setWalkingSpeed((float) Math.max(0.0D, Math.min(1.0D, next)));
+                        sp.onUpdateAbilities();
+                    }
+                    case "fly_speed" -> {
+                        if (sp == null) break;
+                        double cur = sp.getAbilities().getFlyingSpeed();
+                        double next = isReset ? 0.05D : applyOp(cur, val, op);
+                        sp.getAbilities().setFlyingSpeed((float) Math.max(0.0D, Math.min(1.0D, next)));
+                        sp.onUpdateAbilities();
+                    }
+                    case "fire_ticks" -> {
+                        int cur = Math.max(0, e.getRemainingFireTicks());
+                        int next = isReset ? 0 : (int) Math.round(applyOp(cur, val, op));
+                        e.setRemainingFireTicks(Math.max(0, Math.min(100000, next)));
+                    }
+                    case "fall_distance" -> {
+                        double next = isReset ? 0.0D : applyOp(e.fallDistance, val, op);
+                        e.fallDistance = (float) Math.max(0.0D, Math.min(10000.0D, next));
+                    }
+                    case "x", "y", "z" -> {
+                        double nx = e.getX(), ny = e.getY(), nz = e.getZ();
+                        if ("x".equals(prop)) nx = isReset ? 0.0D : applyOp(nx, val, op);
+                        else if ("y".equals(prop)) ny = isReset ? 64.0D : applyOp(ny, val, op);
+                        else nz = isReset ? 0.0D : applyOp(nz, val, op);
+                        if (sp != null) {
+                            sp.teleportTo(sp.serverLevel(), nx, ny, nz, sp.getYRot(), sp.getXRot());
+                        } else {
+                            e.teleportTo(nx, ny, nz);
+                        }
+                    }
+                    case "yaw", "pitch", "body_yaw", "head_yaw" -> {
+                        float curYaw = e.getYRot();
+                        float curPitch = e.getXRot();
+                        float curBody = le != null ? le.yBodyRot : curYaw;
+                        float curHead = e.getYHeadRot();
+                        Float sYaw = null, sPitch = null, sBody = null, sHead = null;
+                        switch (prop) {
+                            case "yaw" -> sYaw = (float) (isReset ? 0.0D : applyOp(curYaw, val, op));
+                            case "pitch" -> sPitch = (float) Math.max(-90.0D, Math.min(90.0D, isReset ? 0.0D : applyOp(curPitch, val, op)));
+                            case "body_yaw" -> sBody = (float) (isReset ? curYaw : applyOp(curBody, val, op));
+                            case "head_yaw" -> sHead = (float) (isReset ? curYaw : applyOp(curHead, val, op));
+                        }
+                        float newYaw = sYaw != null ? sYaw : curYaw;
+                        float newPitch = sPitch != null ? sPitch : curPitch;
+                        float newBody = sBody != null ? sBody : (sYaw != null ? newYaw : curBody);
+                        float newHead = sHead != null ? sHead : (sYaw != null ? newYaw : curHead);
+                        byte flags = 0;
+                        if (sYaw != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_YAW | com.scriptcraft.network.BodyRotationPacket.FLAG_BODY | com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD;
+                        if (sPitch != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_PITCH;
+                        if (sBody != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_BODY;
+                        if (sHead != null) flags |= com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD;
+                        if (sp != null) {
+                            if (sYaw != null || sPitch != null) {
+                                sp.connection.teleport(sp.getX(), sp.getY(), sp.getZ(), newYaw, newPitch,
+                                        java.util.EnumSet.of(
+                                                net.minecraft.world.entity.RelativeMovement.X,
+                                                net.minecraft.world.entity.RelativeMovement.Y,
+                                                net.minecraft.world.entity.RelativeMovement.Z));
+                            }
+                            if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_BODY) != 0) {
+                                sp.setYBodyRot(newBody);
+                                sp.yBodyRot = newBody;
+                                sp.yBodyRotO = newBody;
+                            }
+                            if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD) != 0) {
+                                sp.setYHeadRot(newHead);
+                                sp.yHeadRot = newHead;
+                                sp.yHeadRotO = newHead;
+                            }
+                            com.scriptcraft.network.BodyRotationPacket.sendToTrackingAndSelf(
+                                    sp, com.scriptcraft.network.BodyRotationPacket.setRot(
+                                            sp.getUUID(), newYaw, newPitch, newBody, newHead, flags));
+                        } else {
+                            if (sYaw != null) { e.setYRot(newYaw); e.yRotO = newYaw; }
+                            if (sPitch != null) { e.setXRot(newPitch); e.xRotO = newPitch; }
+                            if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_BODY) != 0) {
+                                e.setYBodyRot(newBody);
+                                if (le != null) { le.yBodyRot = newBody; le.yBodyRotO = newBody; }
+                            }
+                            if ((flags & com.scriptcraft.network.BodyRotationPacket.FLAG_HEAD) != 0) {
+                                e.setYHeadRot(newHead);
+                                if (le != null) { le.yHeadRot = newHead; le.yHeadRotO = newHead; }
+                            }
+                        }
+                    }
+                    case "scale" -> {
+                        if (isReset) {
+                            EntityScaleManager.reset(ctx.server(), e);
+                        } else {
+                            EntityScaleData d = EntityScaleManager.get(e);
+                            double cur = d == null ? 1.0D : d.baseScale();
+                            float next = (float) Math.max(0.05D, Math.min(16.0D, applyOp(cur, val, op)));
+                            EntityScaleManager.update(ctx.server(), e,
+                                    prev -> new EntityScaleData(next, -1f, -1f, -1f, -1f));
+                        }
+                    }
+                    case "visual_scale" -> {
+                        if (isReset) {
+                            EntityScaleManager.update(ctx.server(), e, prev -> prev.withVisualScale(-1f));
+                        } else {
+                            double cur = EntityScaleManager.visualScaleOf(e);
+                            float next = (float) Math.max(0.05D, Math.min(16.0D, applyOp(cur, val, op)));
+                            EntityScaleManager.update(ctx.server(), e, prev -> prev.withVisualScale(next));
+                        }
+                    }
+                    case "reach" -> {
+                        if (le == null) break;
+                        double cur = le.getAttributeValue(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get());
+                        double next = isReset ? 0.0D : Math.max(0.5D, Math.min(64.0D, applyOp(cur, val, op)));
+                        PhysicsAttrAction.applyAttr(le, net.minecraftforge.common.ForgeMod.BLOCK_REACH.get(), MOD_BLOCK_REACH_UUID, "sc_block_reach", isReset, next);
+                        PhysicsAttrAction.applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_REACH.get(), MOD_ENTITY_REACH_UUID, "sc_entity_reach", isReset, Math.max(0.5D, next - 1.5D));
+                    }
+                    case "step_height" -> {
+                        double cur = e.getStepHeight();
+                        double next = isReset ? 0.6D : Math.max(0.0D, Math.min(10.0D, applyOp(cur, val, op)));
+                        if (isReset) {
+                            e.setMaxUpStep(0.6f);
+                            if (le != null) {
+                                var inst = le.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get());
+                                if (inst != null) inst.removeModifier(MOD_STEP_HEIGHT_UUID);
+                            }
+                        } else {
+                            e.setMaxUpStep((float) next);
+                            if (le != null) {
+                                var inst = le.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get());
+                                if (inst != null) {
+                                    inst.removeModifier(MOD_STEP_HEIGHT_UUID);
+                                    inst.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
+                                            MOD_STEP_HEIGHT_UUID, "sc_step_height", next - 0.6D,
+                                            net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADDITION));
+                                }
+                            }
+                        }
+                    }
+                    case "gravity" -> {
+                        if (le == null) break;
+                        double cur = e.isNoGravity() ? 0.0D : le.getAttributeValue(net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get());
+                        double next = isReset ? 0.08D : Math.max(0.0D, Math.min(2.0D, applyOp(cur, val, op)));
+                        if (isReset) {
+                            e.setNoGravity(false);
+                            PhysicsAttrAction.applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", true, 0);
+                        } else if (Math.abs(next) < 1.0e-5D) {
+                            e.setNoGravity(true);
+                            PhysicsAttrAction.applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", false, 0.0D);
+                        } else {
+                            e.setNoGravity(false);
+                            PhysicsAttrAction.applyAttr(le, net.minecraftforge.common.ForgeMod.ENTITY_GRAVITY.get(), MOD_GRAVITY_UUID, "sc_gravity", false, next);
+                        }
+                    }
+                    case "armor" -> {
+                        if (le == null) break;
+                        AttributeInstance attr = le.getAttribute(Attributes.ARMOR);
+                        if (attr == null) break;
+                        double next = isReset ? attr.getAttribute().getDefaultValue() : applyOp(attr.getBaseValue(), val, op);
+                        attr.setBaseValue(Math.max(0.0D, Math.min(1024.0D, next)));
+                    }
+                    case "attack_damage" -> {
+                        if (le == null) break;
+                        AttributeInstance attr = le.getAttribute(Attributes.ATTACK_DAMAGE);
+                        if (attr == null) break;
+                        double next = isReset ? attr.getAttribute().getDefaultValue() : applyOp(attr.getBaseValue(), val, op);
+                        attr.setBaseValue(Math.max(0.0D, Math.min(2048.0D, next)));
+                    }
+                    case "selected_slot", "hotbar_slot" -> {
+                        if (sp == null) break;
+                        boolean oneBased = "hotbar_slot".equals(prop);
+                        int cur = sp.getInventory().selected + (oneBased ? 1 : 0);
+                        int next;
+                        if (isReset) {
+                            next = 0;
+                        } else {
+                            int raw = (int) Math.round(applyOp(cur, val, op)) - (oneBased ? 1 : 0);
+                            next = ("add".equals(op) || "sub".equals(op))
+                                    ? Math.floorMod(raw, 9)
+                                    : Math.max(0, Math.min(8, raw));
+                        }
+                        sp.getInventory().selected = next;
+                        sp.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket(next));
+                    }
+                }
+            }
+        }
+    }
+
     private static final java.util.Map<java.util.UUID, String> CUSTOM_DISPLAY_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, String> CUSTOM_TABLIST_NAMES = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -5274,7 +5569,7 @@ public final class Effects {
             }
         }
 
-        private static void applyAttr(LivingEntity le, net.minecraft.world.entity.ai.attributes.Attribute attr,
+        static void applyAttr(LivingEntity le, net.minecraft.world.entity.ai.attributes.Attribute attr,
                                       java.util.UUID uuid, String name, boolean reset, double desiredTotal) {
             var inst = le.getAttribute(attr);
             if (inst == null) return;

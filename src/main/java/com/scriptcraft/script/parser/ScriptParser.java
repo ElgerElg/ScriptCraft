@@ -4518,6 +4518,301 @@ public final class ScriptParser {
         return null;
     }
 
+    private record NumericPropMatch(String prop, EntityTarget target) {}
+
+    /** Числовые изменяемые свойства (от длинных фраз к коротким) для add/remove/subtract/increase/decrease/multiply/divide/set/reset. */
+    private static final Object[][] NUMERIC_MUTABLE_PROPS = {
+            {new String[]{"max", "health"}, "max_health"},
+            {new String[]{"max_health"}, "max_health"},
+            {new String[]{"max-health"}, "max_health"},
+            {new String[]{"max", "hp"}, "max_health"},
+            {new String[]{"food", "level"}, "food"},
+            {new String[]{"food_level"}, "food"},
+            {new String[]{"food-level"}, "food"},
+            {new String[]{"xp", "level"}, "level"},
+            {new String[]{"xp_level"}, "level"},
+            {new String[]{"xp-level"}, "level"},
+            {new String[]{"exp", "level"}, "level"},
+            {new String[]{"experience", "level"}, "level"},
+            {new String[]{"walk", "speed"}, "walk_speed"},
+            {new String[]{"walk_speed"}, "walk_speed"},
+            {new String[]{"walk-speed"}, "walk_speed"},
+            {new String[]{"walking", "speed"}, "walk_speed"},
+            {new String[]{"fly", "speed"}, "fly_speed"},
+            {new String[]{"fly_speed"}, "fly_speed"},
+            {new String[]{"fly-speed"}, "fly_speed"},
+            {new String[]{"flying", "speed"}, "fly_speed"},
+            {new String[]{"air", "supply"}, "air"},
+            {new String[]{"air_supply"}, "air"},
+            {new String[]{"absorption", "hearts"}, "absorption"},
+            {new String[]{"fire", "ticks"}, "fire_ticks"},
+            {new String[]{"fire_ticks"}, "fire_ticks"},
+            {new String[]{"fire-ticks"}, "fire_ticks"},
+            {new String[]{"burn", "time"}, "fire_ticks"},
+            {new String[]{"burn_time"}, "fire_ticks"},
+            {new String[]{"fall", "distance"}, "fall_distance"},
+            {new String[]{"fall_distance"}, "fall_distance"},
+            {new String[]{"fall-distance"}, "fall_distance"},
+            {new String[]{"body", "yaw"}, "body_yaw"},
+            {new String[]{"body_yaw"}, "body_yaw"},
+            {new String[]{"body", "rotation"}, "body_yaw"},
+            {new String[]{"head", "yaw"}, "head_yaw"},
+            {new String[]{"head_yaw"}, "head_yaw"},
+            {new String[]{"head", "rotation"}, "head_yaw"},
+            {new String[]{"visual", "scale"}, "visual_scale"},
+            {new String[]{"visual_scale"}, "visual_scale"},
+            {new String[]{"visual-scale"}, "visual_scale"},
+            {new String[]{"step", "height"}, "step_height"},
+            {new String[]{"step_height"}, "step_height"},
+            {new String[]{"step-height"}, "step_height"},
+            {new String[]{"reach", "distance"}, "reach"},
+            {new String[]{"block", "reach"}, "reach"},
+            {new String[]{"attack", "damage"}, "attack_damage"},
+            {new String[]{"attack_damage"}, "attack_damage"},
+            {new String[]{"attack-damage"}, "attack_damage"},
+            {new String[]{"selected", "slot"}, "selected_slot"},
+            {new String[]{"selected_slot"}, "selected_slot"},
+            {new String[]{"held", "slot"}, "selected_slot"},
+            {new String[]{"hotbar", "slot"}, "hotbar_slot"},
+            {new String[]{"hotbar_slot"}, "hotbar_slot"},
+            {new String[]{"x-coordinate"}, "x"},
+            {new String[]{"y-coordinate"}, "y"},
+            {new String[]{"z-coordinate"}, "z"},
+            {new String[]{"x-coord"}, "x"},
+            {new String[]{"y-coord"}, "y"},
+            {new String[]{"z-coord"}, "z"},
+            {new String[]{"health"}, "health"},
+            {new String[]{"hp"}, "health"},
+            {new String[]{"hunger"}, "food"},
+            {new String[]{"food"}, "food"},
+            {new String[]{"saturation"}, "saturation"},
+            {new String[]{"level"}, "level"},
+            {new String[]{"experience"}, "xp"},
+            {new String[]{"xp"}, "xp"},
+            {new String[]{"exp"}, "xp"},
+            {new String[]{"oxygen"}, "air"},
+            {new String[]{"air"}, "air"},
+            {new String[]{"absorption"}, "absorption"},
+            {new String[]{"yaw"}, "yaw"},
+            {new String[]{"pitch"}, "pitch"},
+            {new String[]{"scale"}, "scale"},
+            {new String[]{"reach"}, "reach"},
+            {new String[]{"gravity"}, "gravity"},
+            {new String[]{"armor"}, "armor"},
+            {new String[]{"armour"}, "armor"},
+            {new String[]{"x"}, "x"},
+            {new String[]{"y"}, "y"},
+            {new String[]{"z"}, "z"}
+    };
+
+    /** Свойства, у которых для set/reset уже есть расширенные специализированные парсеры (с доп. флагами hitbox/keep_body). */
+    private static final Set<String> DEDICATED_SET_RESET_PROPS = Set.of(
+            "scale", "visual_scale", "reach", "step_height", "gravity", "yaw", "pitch", "body_yaw", "head_yaw"
+    );
+
+    @Nullable
+    private static String matchNumericPropExact(List<Token> t, int from, int to) {
+        int len = to - from;
+        if (len <= 0) return null;
+        for (Object[] row : NUMERIC_MUTABLE_PROPS) {
+            String[] words = (String[]) row[0];
+            if (words.length != len) continue;
+            boolean ok = true;
+            for (int j = 0; j < len; j++) {
+                Token tok = t.get(from + j);
+                if (tok.quoted() || !tok.value().equalsIgnoreCase(words[j])) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) return (String) row[1];
+        }
+        return null;
+    }
+
+    /** Разбирает "<свойство> of <цель>" или "<цель>'s <свойство>" на диапазоне [from..to). */
+    @Nullable
+    private static NumericPropMatch parseNumericPropSpec(List<Token> t, int from, int to) {
+        if (from >= to) return null;
+        if (!t.get(from).quoted() && t.get(from).value().equalsIgnoreCase("the")) {
+            from++;
+            if (from >= to) return null;
+        }
+        // Вариант 1: <prop> of <target>
+        for (Object[] row : NUMERIC_MUTABLE_PROPS) {
+            String[] words = (String[]) row[0];
+            int ofIdx = from + words.length;
+            if (ofIdx + 1 >= to) continue;
+            Token ofTok = t.get(ofIdx);
+            if (ofTok.quoted() || !ofTok.value().equalsIgnoreCase("of")) continue;
+            boolean ok = true;
+            for (int j = 0; j < words.length; j++) {
+                Token tok = t.get(from + j);
+                if (tok.quoted() || !tok.value().equalsIgnoreCase(words[j])) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            List<Token> targetSlice = t.subList(ofIdx + 1, to);
+            try {
+                TargetParser.ParsedEntity pe = TargetParser.parseEntity(targetSlice, 0);
+                if (pe != null && pe.end() == targetSlice.size()) {
+                    return new NumericPropMatch((String) row[1], pe.target());
+                }
+            } catch (ParseException ignored) {
+            }
+        }
+        // Вариант 2: <target>'s <prop>  или  <target> 's <prop>
+        for (int k = from; k < to - 1; k++) {
+            Token tok = t.get(k);
+            if (tok.quoted()) continue;
+            String v = tok.value();
+            if (v.equalsIgnoreCase("'s") && k > from) {
+                String prop = matchNumericPropExact(t, k + 1, to);
+                if (prop != null) {
+                    List<Token> targetSlice = t.subList(from, k);
+                    try {
+                        TargetParser.ParsedEntity pe = TargetParser.parseEntity(targetSlice, 0);
+                        if (pe != null && pe.end() == targetSlice.size()) {
+                            return new NumericPropMatch(prop, pe.target());
+                        }
+                    } catch (ParseException ignored) {
+                    }
+                }
+            } else if (v.length() > 2 && v.toLowerCase(Locale.ROOT).endsWith("'s")) {
+                String prop = matchNumericPropExact(t, k + 1, to);
+                if (prop != null) {
+                    List<Token> targetSlice = new ArrayList<>(k - from + 1);
+                    for (int j = from; j < k; j++) targetSlice.add(t.get(j));
+                    targetSlice.add(new Token(v.substring(0, v.length() - 2), false));
+                    try {
+                        TargetParser.ParsedEntity pe = TargetParser.parseEntity(targetSlice, 0);
+                        if (pe != null && pe.end() == targetSlice.size()) {
+                            return new NumericPropMatch(prop, pe.target());
+                        }
+                    } catch (ParseException ignored) {
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Универсальная арифметика над ВСЕМИ числовыми свойствами игроков и сущностей (v1.5.8):
+     * - add <expr> to <prop> of <target>  |  add <expr> to <target>'s <prop>
+     * - remove|subtract <expr> from <prop> of <target>  |  remove|subtract <expr> from <target>'s <prop>
+     * - increase|add|decrease|remove|subtract|multiply|divide <prop> of <target> by <expr>
+     * - reset <prop> of <target>  |  set <prop> of <target> to <expr>
+     */
+    @Nullable
+    private static Action tryParseNumericPropertyAction(String head, List<Token> t) throws ParseException {
+        boolean isAdd = head.equals("add");
+        boolean isSub = head.equals("remove") || head.equals("subtract");
+        boolean isInc = head.equals("increase");
+        boolean isDec = head.equals("decrease");
+        boolean isMul = head.equals("multiply");
+        boolean isDiv = head.equals("divide");
+        boolean isReset = head.equals("reset");
+        boolean isSet = head.equals("set");
+        if (!isAdd && !isSub && !isInc && !isDec && !isMul && !isDiv && !isReset && !isSet) {
+            return null;
+        }
+        if (t.size() < 3) return null;
+
+        // 1. reset <prop> of <target> | reset <target>'s <prop>
+        if (isReset) {
+            NumericPropMatch m = parseNumericPropSpec(t, 1, t.size());
+            if (m != null && !DEDICATED_SET_RESET_PROPS.contains(m.prop())) {
+                return new Effects.ModifyNumericProperty(m.prop(), "reset", m.target(), null);
+            }
+            return null;
+        }
+
+        // 2. add <expr> to <propSpec>  |  remove|subtract <expr> from <propSpec>
+        if (isAdd || isSub) {
+            String prep = isAdd ? "to" : "from";
+            int depth = 0;
+            for (int k = 2; k < t.size() - 1; k++) {
+                Token tok = t.get(k);
+                if (!tok.quoted()) {
+                    String w = tok.value().toLowerCase(Locale.ROOT);
+                    if (w.equals("(")) depth++;
+                    else if (w.equals(")") && depth > 0) depth--;
+                    else if (depth == 0 && w.equals(prep)) {
+                        NumericPropMatch m = parseNumericPropSpec(t, k + 1, t.size());
+                        if (m != null) {
+                            List<Token> amtTokens = t.subList(1, k);
+                            ExprParser.Parsed amt = ExprParser.parse(amtTokens, 0);
+                            if (amt.end() != amtTokens.size()) {
+                                throw new ParseException(
+                                        "invalid number before '" + prep + "' in property update",
+                                        "некорректное число перед '" + prep + "' при изменении свойства");
+                            }
+                            return new Effects.ModifyNumericProperty(m.prop(), isAdd ? "add" : "sub", m.target(), amt.expression());
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. increase|add|decrease|remove|subtract|multiply|divide <propSpec> by <expr>
+        if (isInc || isAdd || isDec || isSub || isMul || isDiv) {
+            int depth = 0;
+            for (int k = 2; k < t.size() - 1; k++) {
+                Token tok = t.get(k);
+                if (!tok.quoted()) {
+                    String w = tok.value().toLowerCase(Locale.ROOT);
+                    if (w.equals("(")) depth++;
+                    else if (w.equals(")") && depth > 0) depth--;
+                    else if (depth == 0 && w.equals("by")) {
+                        NumericPropMatch m = parseNumericPropSpec(t, 1, k);
+                        if (m != null) {
+                            List<Token> amtTokens = t.subList(k + 1, t.size());
+                            ExprParser.Parsed amt = ExprParser.parse(amtTokens, 0);
+                            if (amt.end() != amtTokens.size()) {
+                                throw new ParseException(
+                                        "invalid number after 'by' in property update",
+                                        "некорректное число после 'by' при изменении свойства");
+                            }
+                            String op = (isInc || isAdd) ? "add" : ((isDec || isSub) ? "sub" : (isMul ? "mul" : "div"));
+                            return new Effects.ModifyNumericProperty(m.prop(), op, m.target(), amt.expression());
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. set <propSpec> to <expr> (для числовых свойств без спец. флагов — включая x/y/z, fire ticks, armor, мобов и т.д.)
+        if (isSet) {
+            int depth = 0;
+            for (int k = 2; k < t.size() - 1; k++) {
+                Token tok = t.get(k);
+                if (!tok.quoted()) {
+                    String w = tok.value().toLowerCase(Locale.ROOT);
+                    if (w.equals("(")) depth++;
+                    else if (w.equals(")") && depth > 0) depth--;
+                    else if (depth == 0 && w.equals("to")) {
+                        NumericPropMatch m = parseNumericPropSpec(t, 1, k);
+                        if (m != null && !DEDICATED_SET_RESET_PROPS.contains(m.prop())) {
+                            List<Token> amtTokens = t.subList(k + 1, t.size());
+                            ExprParser.Parsed amt = ExprParser.parse(amtTokens, 0);
+                            if (amt.end() != amtTokens.size()) {
+                                throw new ParseException(
+                                        "invalid value after 'to' in property update",
+                                        "некорректное значение после 'to' при установке свойства");
+                            }
+                            return new Effects.ModifyNumericProperty(m.prop(), "set", m.target(), amt.expression());
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     private Action parseAction(Line line, List<Line> children) throws ParseException {
         String text = line.text();
         boolean hasBlock = text.endsWith(":");
@@ -4545,6 +4840,10 @@ public final class ScriptParser {
         Action attrAction = tryParseAttributeAction(head, t);
         if (attrAction != null) {
             return attrAction;
+        }
+        Action numPropAction = tryParseNumericPropertyAction(head, t);
+        if (numPropAction != null) {
+            return numPropAction;
         }
         if (head.equals("leash") || head.equals("tether") || head.equals("tie")) {
             return parseLeashAction(t);
