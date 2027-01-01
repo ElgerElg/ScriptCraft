@@ -27,6 +27,9 @@ public record InputPacket(byte kind, String name) {
     public static final byte GUI_DRAG_START = 12;
     public static final byte GUI_DRAG = 13;
     public static final byte GUI_DRAG_END = 14;
+    public static final byte KEYBIND_PRESS = 15;
+    public static final byte KEYBIND_RELEASE = 16;
+    public static final byte KEYBIND_HOLD = 17;
 
     public static void encode(InputPacket packet, FriendlyByteBuf buf) {
         buf.writeByte(packet.kind);
@@ -51,6 +54,8 @@ public record InputPacket(byte kind, String name) {
                 ScriptLoader.fireEvent(ScriptEvent.KEY_RELEASE, player, Map.of("key", packet.name, "screen", screenVal));
             } else if (packet.kind == KEY_HOLD && InputSync.watchesHold(packet.name)) {
                 ScriptLoader.fireEvent(ScriptEvent.KEY_HOLD, player, Map.of("key", packet.name, "screen", screenVal));
+            } else if (packet.kind == KEYBIND_PRESS || packet.kind == KEYBIND_RELEASE || packet.kind == KEYBIND_HOLD) {
+                com.scriptcraft.script.runtime.KeybindManager.handleKeybindPacket(player, packet.kind, packet.name, screenVal);
             } else if (packet.kind == SCREEN_CLOSE) {
                 com.scriptcraft.screen.ScreenManager.onClientClosed(player, packet.name);
             } else if (packet.kind == GUI_INPUT || packet.kind == GUI_SLIDER || packet.kind == GUI_TOGGLE) {

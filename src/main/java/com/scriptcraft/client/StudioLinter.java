@@ -460,6 +460,7 @@ public final class StudioLinter {
         if (low.startsWith("define block ")) return "block";
         if (low.startsWith("define entity ") || low.startsWith("define mob ") || low.startsWith("define boss ")) return "entity";
         if (low.startsWith("define attribute ")) return "attribute";
+        if (low.startsWith("define keybind ") || low.startsWith("define key ")) return "keybind";
         if (low.startsWith("define region ") || low.startsWith("define zone ")) return "region";
         if (low.startsWith("define patrol ")) return "patrol";
         if (low.startsWith("define ai ")) return "ai";
@@ -473,6 +474,7 @@ public final class StudioLinter {
             case "block" -> BLOCK_DEFINE_KEYS;
             case "entity" -> ENTITY_DEFINE_KEYS;
             case "attribute" -> com.scriptcraft.script.parser.AttributeDefinition.KEYS.toArray(String[]::new);
+            case "keybind" -> com.scriptcraft.script.parser.KeybindDefinition.KEYS.toArray(String[]::new);
             case "region" -> REGION_DEFINE_KEYS;
             case "patrol" -> PATROL_DEFINE_KEYS;
             case "ai" -> AI_DEFINE_KEYS;

@@ -52,6 +52,16 @@ public final class ExecutionContext {
             "value", "max", "percent", "distance", "element"
     );
 
+    /** Проверяет, является ли плейсхолдер клиентским (включая живые привязки %keybind:id%, %keybind_short:id%, %keybind_code:id%, %key:id%). */
+    public static boolean isClientUiPlaceholder(String key) {
+        if (key == null || key.isEmpty()) return false;
+        if (CLIENT_UI_PLACEHOLDERS.contains(key)) return true;
+        return key.startsWith("keybind:") || key.startsWith("keybind_short:") || key.startsWith("keybind-short:")
+                || key.startsWith("keybind_code:") || key.startsWith("keybind-code:")
+                || key.startsWith("key:") || key.startsWith("key_short:") || key.startsWith("key-short:")
+                || key.startsWith("key_code:") || key.startsWith("key-code:");
+    }
+
     /** Законные событийные/контекстные одиночные плейсхолдеры (даже если в данной ветке не заданы -> <none>). */
     private static final Set<String> KNOWN_EVENT_PLACEHOLDERS = Set.of(
             "player", "uuid", "online", "script", "args", "command", "message",
@@ -62,7 +72,7 @@ public final class ExecutionContext {
             "yaw", "pitch", "from_yaw", "from_pitch", "distance", "moved", "turned",
             "clicked_entity", "clicked_entity_name", "clicked_player",
             "npc", "npc_name", "item", "amount", "from", "world", "gamemode",
-            "sneaking", "sprinting", "key", "screen", "menu",
+            "sneaking", "sprinting", "key", "keybind", "key_short", "key_code", "screen", "menu",
             "loop-player", "loop-entity", "loop-entity-uuid", "loop-block", "loop-location", "loop-x", "loop-y", "loop-z", "loop-world", "loop-index", "loop-value", "loop-number", "loop-item", "loop-slot", "loop-waypoint", "loop-distance", "loop-text",
             "remaining_time", "remaining_seconds",
             "targeted", "location", "tool", "nl", "newline",
@@ -941,10 +951,10 @@ public final class ExecutionContext {
                 continue;
             }
 
-            // Клиентские плейсхолдеры (%health%, %fps%, %value%, %max%, %percent%...) оставляем клиенту
-            if (CLIENT_UI_PLACEHOLDERS.contains(key) && !hasLocal(key)
+            // Клиентские плейсхолдеры (%health%, %fps%, %value%, %max%, %percent%, %keybind:id%...) оставляем клиенту
+            if (isClientUiPlaceholder(key) && !hasLocal(key)
                     && ("distance".equals(key) || !variables.containsKey(key))) {
-                sb.append('%').append(key).append('%');
+                sb.append('%').append(inner).append('%');
                 i = end + 1;
                 continue;
             }
@@ -1972,7 +1982,7 @@ public final class ExecutionContext {
                     int closeEsc = raw.indexOf("%%", p + 2);
                     if (closeEsc > p + 2) {
                         String maybeClientKey = raw.substring(p + 2, closeEsc).toLowerCase(Locale.ROOT);
-                        if (CLIENT_UI_PLACEHOLDERS.contains(maybeClientKey)) {
+                        if (isClientUiPlaceholder(maybeClientKey)) {
                             sb.append("%%").append(raw, p + 2, closeEsc).append("%%");
                             i = closeEsc + 2;
                             continue;
@@ -2084,9 +2094,19 @@ public final class ExecutionContext {
         String key = inner.toLowerCase(Locale.ROOT);
 
         // В режиме HUD/Screen/Waypoint реактивные клиентские источники оставляем клиенту (кроме явно заданных событийных значений, кроме distance в вейпоинте)
-        if (uiMode && CLIENT_UI_PLACEHOLDERS.contains(key) && !hasLocal(key)) {
+        if (uiMode && isClientUiPlaceholder(key) && !hasLocal(key)) {
             if ("distance".equals(key) || !variables.containsKey(key)) {
-                return "%" + key + "%";
+                return "%" + inner + "%";
+            }
+        }
+        // В серверном тексте (send/title/actionbar) подставляем %keybind:id% из живой таблицы игрока
+        if (!uiMode && (key.startsWith("keybind:") || key.startsWith("keybind_short:") || key.startsWith("keybind-short:")
+                || key.startsWith("keybind_code:") || key.startsWith("keybind-code:")
+                || key.startsWith("key:") || key.startsWith("key_short:") || key.startsWith("key-short:")
+                || key.startsWith("key_code:") || key.startsWith("key-code:"))) {
+            String resolved = KeybindManager.resolvePlaceholder(player, inner);
+            if (resolved != null) {
+                return resolved;
             }
         }
 

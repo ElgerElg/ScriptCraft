@@ -43,6 +43,12 @@ public enum ScriptEvent {
     KEY_RELEASE("key release", true, "release key"),
     /** Удерживается клавиша (on key hold e:). %key% — имя, %screen% — открытый экран или none. */
     KEY_HOLD("key hold", true, "hold key"),
+    /** Нажата пользовательская привязка из define keybind (on keybind "<id>":). %keybind%, %key%, %key_short%, %key_code%, %screen%. */
+    KEYBIND_PRESS("keybind", true, "keybind press", "press keybind"),
+    /** Отпущена пользовательская привязка из define keybind (on keybind release "<id>":). %keybind%, %key%, %key_short%, %key_code%, %screen%. */
+    KEYBIND_RELEASE("keybind release", true, "release keybind"),
+    /** Удерживается пользовательская привязка из define keybind (on keybind hold "<id>":). %keybind%, %key%, %key_short%, %key_code%, %screen%. */
+    KEYBIND_HOLD("keybind hold", true, "hold keybind"),
     /** Открыт кастомный экран скрипта (on screen open:). %screen% — заголовок экрана. */
     SCREEN_OPEN("screen open", true, "open screen", "gui open", "open gui"),
     /** Закрыт кастомный экран скрипта (on screen close:). %screen% — заголовок экрана. */

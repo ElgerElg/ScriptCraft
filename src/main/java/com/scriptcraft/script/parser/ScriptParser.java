@@ -99,6 +99,7 @@ public final class ScriptParser {
     private final Map<String, ParticleDefinition> particles = new LinkedHashMap<>();
     private final Map<String, PatrolDefinition> patrols = new LinkedHashMap<>();
     private final Map<String, AiProfileDefinition> aiProfiles = new LinkedHashMap<>();
+    private final Map<String, KeybindDefinition> keybinds = new LinkedHashMap<>();
     private final List<PeriodHandler> periods = new ArrayList<>();
     private final Map<String, FunctionDefinition> functions = new LinkedHashMap<>();
     private final List<String> errors = new ArrayList<>();
@@ -132,6 +133,7 @@ public final class ScriptParser {
                 java.util.Collections.unmodifiableMap(new LinkedHashMap<>(attributes)),
                 List.copyOf(patrols.values()),
                 List.copyOf(aiProfiles.values()),
+                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(keybinds)),
                 List.copyOf(periods), Map.copyOf(functions), List.copyOf(errors));
     }
 
@@ -280,6 +282,31 @@ public final class ScriptParser {
         if (lower.startsWith("on ")) {
             String rawRest = header.substring(3).strip();
             String rest = rawRest.toLowerCase(Locale.ROOT);
+            if (rest.startsWith("keybind release ") || rest.startsWith("release keybind ")) {
+                String tail = rawRest.substring(16).strip();
+                parseKeyed(headerLine, ScriptEvent.KEYBIND_RELEASE, keybindEventFilter(headerLine, tail), body);
+                return;
+            }
+            if (rest.startsWith("keybind hold ") || rest.startsWith("hold keybind ")) {
+                String tail = rawRest.substring(13).strip();
+                parseKeyed(headerLine, ScriptEvent.KEYBIND_HOLD, keybindEventFilter(headerLine, tail), body);
+                return;
+            }
+            if (rest.startsWith("keybind press ") || rest.startsWith("press keybind ")) {
+                String tail = rawRest.substring(14).strip();
+                parseKeyed(headerLine, ScriptEvent.KEYBIND_PRESS, keybindEventFilter(headerLine, tail), body);
+                return;
+            }
+            if (rest.equals("any keybind") || rest.startsWith("any keybind ")) {
+                String tail = "any" + rawRest.substring(11);
+                parseKeyed(headerLine, ScriptEvent.KEYBIND_PRESS, keybindEventFilter(headerLine, tail), body);
+                return;
+            }
+            if (rest.equals("keybind") || rest.startsWith("keybind ")) {
+                String tail = rest.equals("keybind") ? "any" : rawRest.substring(8).strip();
+                parseKeyed(headerLine, ScriptEvent.KEYBIND_PRESS, keybindEventFilter(headerLine, tail), body);
+                return;
+            }
             if (rest.startsWith("key release ") || rest.startsWith("release key ")) {
                 String tail = rawRest.substring(12).strip();
                 parseKeyed(headerLine, ScriptEvent.KEY_RELEASE, keyFilter(headerLine, tail), body);
@@ -617,6 +644,36 @@ public final class ScriptParser {
 
         if (lower.startsWith("define recipe ")) {
             parseDefineRecipe(headerLine, lower.substring(14).strip(), body);
+            return;
+        }
+        if (lower.startsWith("define keybind ") || lower.startsWith("define key ")) {
+            int pfx = lower.startsWith("define keybind ") ? 15 : 11;
+            String rawId = header.substring(pfx).strip();
+            Map<String, String> props = new LinkedHashMap<>();
+            for (Line line : body) {
+                String[] pair = line.text().split(":", 2);
+                String key = pair[0].strip().toLowerCase(Locale.ROOT);
+                if (pair.length != 2 || !KeybindDefinition.KEYS.contains(key)) {
+                    error(line, "неизвестное свойство define keybind: " + key + " (доступны: name, category, default, in_gui)");
+                    continue;
+                }
+                String value = pair[1].strip();
+                if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
+                        || (value.startsWith("'") && value.endsWith("'")))) {
+                    value = value.substring(1, value.length() - 1);
+                }
+                if (props.putIfAbsent(key, value) != null) {
+                    error(line, "повтор свойства: " + key);
+                }
+            }
+            try {
+                KeybindDefinition def = KeybindDefinition.parse(rawId, props);
+                if (keybinds.putIfAbsent(def.id(), def) != null) {
+                    error(headerLine, "повтор define keybind: " + def.id());
+                }
+            } catch (IllegalArgumentException e) {
+                error(headerLine, e.getMessage());
+            }
             return;
         }
         if (lower.startsWith("define attribute ")) {
@@ -1900,6 +1957,28 @@ public final class ScriptParser {
                         i = end;
                         continue;
                     }
+                    int kbStart = (word(t, 0).equals("all") && (word(t, 1).equals("keybinds") || word(t, 1).equals("keybind"))) ? 1 : 0;
+                    if (t.size() >= kbStart + 1 && (word(t, kbStart).equals("keybinds") || (kbStart == 1 && word(t, kbStart).equals("keybind")))) {
+                        if (children.isEmpty()) {
+                            throw new ParseException("у 'loop all keybinds' нет вложенных действий");
+                        }
+                        int cur = kbStart + 1;
+                        Target owner = new Target.Self();
+                        if (cur < t.size() && (word(t, cur).equals("of") || word(t, cur).equals("for"))) {
+                            TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                            if (tp != null) {
+                                owner = tp.target();
+                                cur = tp.end();
+                            }
+                        }
+                        if (cur != t.size()) {
+                            throw new ParseException("лишние слова в loop all keybinds: '" + t.get(cur).value() + "'");
+                        }
+                        actions.add(new Actions.LoopKeybinds(owner, parseActions(children)));
+                        while (actionLines.size() < actions.size()) actionLines.add(line.number());
+                        i = end;
+                        continue;
+                    }
                     int wpStart = (word(t, 0).equals("all") && word(t, 1).equals("waypoints")) ? 1 : 0;
                     if (t.size() >= wpStart + 1 && word(t, wpStart).equals("waypoints")) {
                         if (children.isEmpty()) {
@@ -2555,6 +2634,34 @@ public final class ScriptParser {
                     }
                 }
             }
+            if (w0.equals("keybind") && i + 1 < t.size()) {
+                ExprParser.Parsed kbId = null;
+                try {
+                    kbId = ExprParser.parseAtom(t, i + 1);
+                } catch (ParseException ignored) {
+                }
+                if (kbId != null) {
+                    int nx = kbId.end();
+                    if (word(t, nx).equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int stIdx = neg ? nx + 2 : nx + 1;
+                        String stW = word(t, stIdx);
+                        if (stW.equals("pressed") || stW.equals("down") || stW.equals("held")) {
+                            int endIdx = stIdx + 1;
+                            Target owner = new Target.Self();
+                            if ((word(t, endIdx).equals("by") || word(t, endIdx).equals("for") || word(t, endIdx).equals("of"))
+                                    && endIdx + 1 < t.size()) {
+                                TargetParser.Parsed tp = TargetParser.parse(t, endIdx + 1);
+                                if (tp != null) {
+                                    owner = tp.target();
+                                    endIdx = tp.end();
+                                }
+                            }
+                            return new ParsedCond(new Condition.KeybindPressed(kbId.expression(), owner, neg), finish(t, endIdx));
+                        }
+                    }
+                }
+            }
             if (w0.equals("world") || w0.equals("schematic")) {
                 boolean isWScr = w0.equals("world") && word(t, i + 1).equals("screen");
                 int argIdx = isWScr ? i + 2 : i + 1;
@@ -2595,6 +2702,15 @@ public final class ScriptParser {
                     boolean neg = word(t, k + 1).equals("not");
                     int n = neg ? k + 2 : k + 1;
                     String st = word(t, n);
+                    if (st.equals("pressing") || st.equals("holding")) {
+                        int kbCur = n + 1;
+                        if (word(t, kbCur).equals("keybind")) {
+                            ExprParser.Parsed kbId = ExprParser.parseAtom(t, kbCur + 1);
+                            TargetParser.Parsed tp = TargetParser.parse(t, i);
+                            Target kbOwner = tp != null ? tp.target() : new Target.Self();
+                            return new ParsedCond(new Condition.KeybindPressed(kbId.expression(), kbOwner, neg), finish(t, kbId.end()));
+                        }
+                    }
                     if (st.equals("leashed") || st.equals("tethered")) {
                         return new ParsedCond(new Condition.Leashed(entCond.target(), neg), finish(t, n + 1));
                     }
@@ -5283,6 +5399,50 @@ public final class ScriptParser {
     }
 
     @Nullable
+    private String keybindEventFilter(Line header, String rest) {
+        try {
+            List<Token> t = Tokenizer.tokenize(rest);
+            int idx = 0;
+            String w0 = word(t, idx);
+            if (w0.equals("press") || w0.equals("release") || w0.equals("hold")) {
+                idx++;
+            }
+            if (idx >= t.size()) {
+                return "any";
+            }
+            String kbId = KeybindDefinition.normalizeId(t.get(idx).value());
+            idx++;
+            if (kbId.equals("any") && idx < t.size() && word(t, idx).equals("keybind")) {
+                idx++;
+            }
+            if (kbId.isEmpty() || kbId.equals("*")) {
+                kbId = "any";
+            }
+            String screenFilter = null;
+            if (idx < t.size()) {
+                if ((word(t, idx).equals("in") || word(t, idx).equals("on"))
+                        && (word(t, idx + 1).equals("screen") || word(t, idx + 1).equals("gui"))) {
+                    idx += 2;
+                    if (idx < t.size() && t.get(idx).quoted()) {
+                        screenFilter = t.get(idx).value();
+                        idx++;
+                    } else {
+                        screenFilter = "*";
+                    }
+                }
+                if (idx < t.size()) {
+                    error(header, "лишний текст в заголовке события keybind: " + t.get(idx).value());
+                    return null;
+                }
+            }
+            return screenFilter == null ? kbId : kbId + "@" + screenFilter;
+        } catch (ParseException e) {
+            error(header, e.getMessage());
+            return null;
+        }
+    }
+
+    @Nullable
     private String keyFilter(Line header, String rest) {
         try {
             List<Token> t = Tokenizer.tokenize(rest);
@@ -7196,7 +7356,9 @@ public final class ScriptParser {
     );
 
     private static final Set<String> CAMERA_OPT_SET = Set.of(
-            "at", "pos", "from", "cam", "cam_pos", "cam-pos", "size", "anchor", "layer", "id",
+            "at", "pos", "from", "cam", "cam_pos", "cam-pos", "camera",
+            "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset",
+            "size", "anchor", "layer", "id",
             "yaw", "pitch", "looking", "look", "fov", "fps", "res", "resolution", "cam_res", "cam-res",
             "filter", "mode", "effect", "distance", "range", "max_distance", "max-distance",
             "label", "title", "color", "border", "outline", "radius", "shadow",
@@ -7794,10 +7956,11 @@ public final class ScriptParser {
                         String w1c = word(t, idx + 1);
                         if (w1c.equals("npc") || w1c.equals("player") || w1c.equals("entity")) {
                             if (idx + 2 >= t.size()) throw new ParseException("нужно: from " + w1c + " \"<имя>\"");
-                            camSource = w1c + ":" + t.get(idx + 2).value();
+                            String specVal = w1c + ":" + t.get(idx + 2).value();
+                            camSource = camMirrorMode ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + specVal) : specVal;
                             idx += 3;
                         } else if (w1c.equals("self")) {
-                            camSource = "self";
+                            camSource = camMirrorMode ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + "self") : "self";
                             idx += 2;
                         } else if (idx + 3 < t.size()
                                 && !t.get(idx + 1).quoted() && NUMBER.matcher(t.get(idx + 1).value()).matches()
@@ -7806,7 +7969,7 @@ public final class ScriptParser {
                             camX = parseDouble(t.get(idx + 1).value());
                             camY = parseDouble(t.get(idx + 2).value());
                             camZ = parseDouble(t.get(idx + 3).value());
-                            camSource = "";
+                            camSource = camMirrorMode ? com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC : "";
                             idx += 4;
                         } else if (idx + 1 < t.size()) {
                             camSource = t.get(idx + 1).value();
@@ -7820,27 +7983,45 @@ public final class ScriptParser {
                     sliderMin = parseDouble(t.get(idx + 1).value());
                     idx += 2;
                 }
-                case "cam", "cam_pos", "cam-pos" -> {
-                    String w1c = word(t, idx + 1);
+                case "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset" -> {
+                    if (idx + 3 >= t.size()
+                            || !NUMBER.matcher(t.get(idx + 1).value()).matches()
+                            || !NUMBER.matcher(t.get(idx + 2).value()).matches()
+                            || !NUMBER.matcher(t.get(idx + 3).value()).matches()) {
+                        throw new ParseException("нужно: offset <dx> <dy> <dz> (смещение камеры от зеркала: вправо вверх вперёд)");
+                    }
+                    camX = parseDouble(t.get(idx + 1).value());
+                    camY = parseDouble(t.get(idx + 2).value());
+                    camZ = parseDouble(t.get(idx + 3).value());
+                    camSource = com.scriptcraft.screen.CameraElement.MIRROR_OFFSET_SRC;
+                    idx += 4;
+                }
+                case "cam", "cam_pos", "cam-pos", "camera" -> {
+                    int posIdx = idx + 1;
+                    if (posIdx < t.size() && (word(t, posIdx).equals("at") || word(t, posIdx).equals("from"))) {
+                        posIdx++;
+                    }
+                    String w1c = word(t, posIdx);
                     if (w1c.equals("npc") || w1c.equals("player") || w1c.equals("entity")) {
-                        if (idx + 2 >= t.size()) throw new ParseException("нужно: cam " + w1c + " \"<имя>\"");
-                        camSource = w1c + ":" + t.get(idx + 2).value();
-                        idx += 3;
+                        if (posIdx + 1 >= t.size()) throw new ParseException("нужно: cam " + w1c + " \"<имя>\"");
+                        String specVal = w1c + ":" + t.get(posIdx + 1).value();
+                        camSource = camMirrorMode ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + specVal) : specVal;
+                        idx = posIdx + 2;
                     } else if (w1c.equals("self")) {
-                        camSource = "self";
-                        idx += 2;
-                    } else if (idx + 3 < t.size()
-                            && !t.get(idx + 1).quoted() && NUMBER.matcher(t.get(idx + 1).value()).matches()
-                            && !t.get(idx + 2).quoted() && NUMBER.matcher(t.get(idx + 2).value()).matches()
-                            && !t.get(idx + 3).quoted() && NUMBER.matcher(t.get(idx + 3).value()).matches()) {
-                        camX = parseDouble(t.get(idx + 1).value());
-                        camY = parseDouble(t.get(idx + 2).value());
-                        camZ = parseDouble(t.get(idx + 3).value());
-                        camSource = "";
-                        idx += 4;
-                    } else if (idx + 1 < t.size()) {
-                        camSource = t.get(idx + 1).value();
-                        idx += 2;
+                        camSource = camMirrorMode ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + "self") : "self";
+                        idx = posIdx + 1;
+                    } else if (posIdx + 2 < t.size()
+                            && !t.get(posIdx).quoted() && NUMBER.matcher(t.get(posIdx).value()).matches()
+                            && !t.get(posIdx + 1).quoted() && NUMBER.matcher(t.get(posIdx + 1).value()).matches()
+                            && !t.get(posIdx + 2).quoted() && NUMBER.matcher(t.get(posIdx + 2).value()).matches()) {
+                        camX = parseDouble(t.get(posIdx).value());
+                        camY = parseDouble(t.get(posIdx + 1).value());
+                        camZ = parseDouble(t.get(posIdx + 2).value());
+                        camSource = camMirrorMode ? com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC : "";
+                        idx = posIdx + 3;
+                    } else if (posIdx < t.size()) {
+                        camSource = t.get(posIdx).value();
+                        idx = posIdx + 1;
                     } else {
                         throw new ParseException("нужно: cam X Y Z | {локация} | npc \"<имя>\"");
                     }
@@ -14231,6 +14412,7 @@ public final class ScriptParser {
                 "enter_anim", "open_anim", "in_anim", "idle_anim", "loop_anim", "exit_anim", "close_anim", "out_anim",
                 "anim_in", "in_ms", "anim_out", "out_ms", "anim_amp", "amp", "anim_ease", "ease",
                 "camera", "cam", "mirror", "cam_yaw", "cam_pitch", "fov", "fps", "cam_res", "cam-res",
+                "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset",
                 "filter", "looking", "label", "cam_distance", "cam_range");
         boolean targetedBlock = false;
         Target[] atTarget = new Target[1];
@@ -14328,6 +14510,7 @@ public final class ScriptParser {
 
         boolean hasCamSpec = false;
         boolean camIsMirror = false;
+        boolean camMirrorOffset = false;
         boolean inCamClause = false;
         Expression camSrcPlace = null, camX = null, camY = null, camZ = null;
         Expression camYawE = null, camPitchE = null;
@@ -14381,20 +14564,36 @@ public final class ScriptParser {
                     idx = pp.end();
                 }
                 case "camera", "cam" -> {
+                    boolean keepMirror = camIsMirror;
                     hasCamSpec = true;
-                    camIsMirror = false;
+                    camIsMirror = keepMirror;
                     inCamClause = true;
                     idx++;
-                    if (word(t, idx).equals("at") || word(t, idx).equals("from") || word(t, idx).equals("to")) {
+                    String nxt = word(t, idx);
+                    if (keepMirror && (nxt.equals("offset") || nxt.equals("cam_offset") || nxt.equals("cam-offset"))) {
+                        ExprParser.Parsed ox = ExprParser.parseAtom(t, idx + 1);
+                        ExprParser.Parsed oy = ExprParser.parseAtom(t, ox.end());
+                        ExprParser.Parsed oz = ExprParser.parseAtom(t, oy.end());
+                        camX = ox.expression();
+                        camY = oy.expression();
+                        camZ = oz.expression();
+                        camSrcPlace = null;
+                        camMirrorOffset = true;
+                        idx = oz.end();
+                        break;
+                    }
+                    if (nxt.equals("at") || nxt.equals("from") || nxt.equals("to")) {
                         idx++;
                     }
                     String cw = word(t, idx);
                     if (cw.equals("npc") || cw.equals("player") || cw.equals("entity")) {
                         if (idx + 1 >= t.size()) throw new ParseException("нужно: camera at " + cw + " \"<имя>\"");
                         camSrcPlace = new Expression.Literal(cw + ":" + t.get(idx + 1).value());
+                        camMirrorOffset = false;
                         idx += 2;
                     } else if (cw.equals("self")) {
                         camSrcPlace = new Expression.Literal("self");
+                        camMirrorOffset = false;
                         idx++;
                     } else if (idx + 2 < t.size() && !wsOpts.contains(cw)
                             && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))
@@ -14405,10 +14604,12 @@ public final class ScriptParser {
                         camX = xp.expression();
                         camY = yp.expression();
                         camZ = zp.expression();
+                        camMirrorOffset = false;
                         idx = zp.end();
                     } else if (idx < t.size() && !wsOpts.contains(cw)) {
                         ExprParser.Parsed sp = ExprParser.parseAtom(t, idx);
                         camSrcPlace = sp.expression();
+                        camMirrorOffset = false;
                         idx = sp.end();
                     }
                 }
@@ -14417,6 +14618,51 @@ public final class ScriptParser {
                     camIsMirror = true;
                     inCamClause = true;
                     idx++;
+                    String mw = word(t, idx);
+                    if (mw.equals("at") || mw.equals("from")) {
+                        idx++;
+                        String cw = word(t, idx);
+                        if (cw.equals("npc") || cw.equals("player") || cw.equals("entity")) {
+                            if (idx + 1 >= t.size()) throw new ParseException("нужно: mirror at " + cw + " \"<имя>\"");
+                            camSrcPlace = new Expression.Literal(cw + ":" + t.get(idx + 1).value());
+                            camMirrorOffset = false;
+                            idx += 2;
+                        } else if (cw.equals("self")) {
+                            camSrcPlace = new Expression.Literal("self");
+                            camMirrorOffset = false;
+                            idx++;
+                        } else if (idx + 2 < t.size() && !wsOpts.contains(cw)
+                                && looksNumericOrVar(t.get(idx)) && looksNumericOrVar(t.get(idx + 1)) && looksNumericOrVar(t.get(idx + 2))
+                                && !wsOpts.contains(word(t, idx + 1)) && !wsOpts.contains(word(t, idx + 2))) {
+                            ExprParser.Parsed xp = ExprParser.parseAtom(t, idx);
+                            ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                            ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                            camX = xp.expression();
+                            camY = yp.expression();
+                            camZ = zp.expression();
+                            camMirrorOffset = false;
+                            idx = zp.end();
+                        } else if (idx < t.size() && !wsOpts.contains(cw)) {
+                            ExprParser.Parsed sp = ExprParser.parseAtom(t, idx);
+                            camSrcPlace = sp.expression();
+                            camMirrorOffset = false;
+                            idx = sp.end();
+                        }
+                    }
+                }
+                case "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset" -> {
+                    ExprParser.Parsed ox = ExprParser.parseAtom(t, idx + 1);
+                    ExprParser.Parsed oy = ExprParser.parseAtom(t, ox.end());
+                    ExprParser.Parsed oz = ExprParser.parseAtom(t, oy.end());
+                    camX = ox.expression();
+                    camY = oy.expression();
+                    camZ = oz.expression();
+                    camSrcPlace = null;
+                    camMirrorOffset = true;
+                    hasCamSpec = true;
+                    camIsMirror = true;
+                    inCamClause = true;
+                    idx = oz.end();
                 }
                 case "looking" -> {
                     idx++;
@@ -14615,7 +14861,7 @@ public final class ScriptParser {
             }
         }
         Actions.WorldCameraSpec camSpec = hasCamSpec
-                ? new Actions.WorldCameraSpec(camIsMirror, camSrcPlace, camX, camY, camZ,
+                ? new Actions.WorldCameraSpec(camIsMirror, camMirrorOffset, camSrcPlace, camX, camY, camZ,
                         camYawE, camPitchE, camLookPlace, camLookX, camLookY, camLookZ,
                         camFov, camFps, camResW, camResH, camFilterE, camMaxDist, camLabelE)
                 : null;
@@ -14664,20 +14910,27 @@ public final class ScriptParser {
                 elExpr = elP.expression();
                 cur = elP.end();
             }
-            Set<String> camStop = Set.of("yaw", "pitch", "looking", "look", "fov", "fps", "filter", "label", "title");
+            Set<String> camStop = Set.of("yaw", "pitch", "looking", "look", "fov", "fps", "filter", "label", "title",
+                    "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset", "camera", "cam");
+            boolean mirrorOffset = false;
             Expression srcPlace = null, cx = null, cy = null, cz = null;
             Expression yawE = null, pitchE = null;
             Expression lookPlace = null, lx = null, ly = null, lz = null;
             float fov = 0f;
             int fps = 0;
             Expression filterE = null, labelE = null;
-            if (!isMirror) {
+            boolean hasExplicitPosPrefix = word(t, cur).equals("to") || word(t, cur).equals("at") || word(t, cur).equals("from")
+                    || (isMirror && (word(t, cur).equals("camera") || word(t, cur).equals("cam")));
+            if (!isMirror || hasExplicitPosPrefix) {
+                if (isMirror && (word(t, cur).equals("camera") || word(t, cur).equals("cam"))) {
+                    cur++;
+                }
                 if (word(t, cur).equals("to") || word(t, cur).equals("at") || word(t, cur).equals("from")) {
                     cur++;
                 }
                 String sw = word(t, cur);
                 if (sw.equals("npc") || sw.equals("player") || sw.equals("entity")) {
-                    if (cur + 1 >= t.size()) throw new ParseException("нужно: set camera of world screen \"<id>\" to " + sw + " \"<имя>\"");
+                    if (cur + 1 >= t.size()) throw new ParseException("нужно: set camera/mirror of world screen \"<id>\" to " + sw + " \"<имя>\"");
                     srcPlace = new Expression.Literal(sw + ":" + t.get(cur + 1).value());
                     cur += 2;
                 } else if (sw.equals("self")) {
@@ -14702,6 +14955,48 @@ public final class ScriptParser {
             while (cur < t.size()) {
                 String kw = word(t, cur);
                 switch (kw) {
+                    case "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset" -> {
+                        ExprParser.Parsed ox = ExprParser.parseAtom(t, cur + 1);
+                        ExprParser.Parsed oy = ExprParser.parseAtom(t, ox.end());
+                        ExprParser.Parsed oz = ExprParser.parseAtom(t, oy.end());
+                        cx = ox.expression();
+                        cy = oy.expression();
+                        cz = oz.expression();
+                        srcPlace = null;
+                        mirrorOffset = true;
+                        cur = oz.end();
+                    }
+                    case "camera", "cam" -> {
+                        cur++;
+                        if (word(t, cur).equals("at") || word(t, cur).equals("from") || word(t, cur).equals("to")) cur++;
+                        String sw = word(t, cur);
+                        if (sw.equals("npc") || sw.equals("player") || sw.equals("entity")) {
+                            if (cur + 1 >= t.size()) throw new ParseException("нужно: camera at " + sw + " \"<имя>\"");
+                            srcPlace = new Expression.Literal(sw + ":" + t.get(cur + 1).value());
+                            mirrorOffset = false;
+                            cur += 2;
+                        } else if (sw.equals("self")) {
+                            srcPlace = new Expression.Literal("self");
+                            mirrorOffset = false;
+                            cur++;
+                        } else if (cur + 2 < t.size() && !camStop.contains(sw)
+                                && looksNumericOrVar(t.get(cur)) && looksNumericOrVar(t.get(cur + 1)) && looksNumericOrVar(t.get(cur + 2))
+                                && !camStop.contains(word(t, cur + 1)) && !camStop.contains(word(t, cur + 2))) {
+                            ExprParser.Parsed xp = ExprParser.parseAtom(t, cur);
+                            ExprParser.Parsed yp = ExprParser.parseAtom(t, xp.end());
+                            ExprParser.Parsed zp = ExprParser.parseAtom(t, yp.end());
+                            cx = xp.expression();
+                            cy = yp.expression();
+                            cz = zp.expression();
+                            mirrorOffset = false;
+                            cur = zp.end();
+                        } else if (cur < t.size() && !camStop.contains(sw)) {
+                            ExprParser.Parsed sp = ExprParser.parseAtom(t, cur);
+                            srcPlace = sp.expression();
+                            mirrorOffset = false;
+                            cur = sp.end();
+                        }
+                    }
                     case "yaw" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); yawE = p.expression(); cur = p.end(); }
                     case "pitch" -> { ExprParser.Parsed p = ExprParser.parseAtom(t, cur + 1); pitchE = p.expression(); cur = p.end(); }
                     case "looking", "look" -> {
@@ -14738,7 +15033,7 @@ public final class ScriptParser {
                     default -> throw new ParseException("неизвестный параметр set camera/mirror of world screen: '" + t.get(cur).value() + "'");
                 }
             }
-            var spec = new Actions.WorldCameraSpec(isMirror, srcPlace, cx, cy, cz, yawE, pitchE,
+            var spec = new Actions.WorldCameraSpec(isMirror, mirrorOffset, srcPlace, cx, cy, cz, yawE, pitchE,
                     lookPlace, lx, ly, lz, fov, fps, 0, 0, filterE, 0f, labelE);
             return new Actions.SetWorldScreenCamera(scrP.expression(), elExpr, spec);
         }

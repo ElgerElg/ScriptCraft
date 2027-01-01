@@ -2135,6 +2135,7 @@ public final class Actions {
     /** Описание живого видеопотока камеры или зеркала (PiP Render-to-Texture) для 3D-экранов. */
     public record WorldCameraSpec(
             boolean mirror,
+            boolean mirrorOffset,
             @Nullable Expression sourcePlace,
             @Nullable Expression cx,
             @Nullable Expression cy,
@@ -2153,28 +2154,43 @@ public final class Actions {
             float maxDist,
             @Nullable Expression labelExpr
     ) {
+        public WorldCameraSpec(
+                boolean mirror,
+                @Nullable Expression sourcePlace,
+                @Nullable Expression cx, @Nullable Expression cy, @Nullable Expression cz,
+                @Nullable Expression camYaw, @Nullable Expression camPitch,
+                @Nullable Expression lookPlace,
+                @Nullable Expression lx, @Nullable Expression ly, @Nullable Expression lz,
+                float fov, int fps, int resW, int resH,
+                @Nullable Expression filterExpr, float maxDist, @Nullable Expression labelExpr) {
+            this(mirror, false, sourcePlace, cx, cy, cz, camYaw, camPitch,
+                    lookPlace, lx, ly, lz, fov, fps, resW, resH, filterExpr, maxDist, labelExpr);
+        }
+
         public com.scriptcraft.screen.CameraElement resolveToElement(ExecutionContext ctx, com.scriptcraft.screen.Layout layout, String packedAction) {
             String filter = filterExpr == null ? "" : Expression.toText(filterExpr.evaluate(ctx)).strip();
             String label = labelExpr == null ? "" : Expression.toText(labelExpr.evaluate(ctx));
-            if (mirror) {
-                return new com.scriptcraft.screen.CameraElement(
-                        layout, com.scriptcraft.screen.CameraElement.MODE_MIRROR,
-                        "", 0, 0, 0, 0f, 0f, false,
-                        false, 0, 0, 0, "",
-                        fov, fps, resW, resH, filter, maxDist, label, packedAction);
-            }
             String src = "";
-            double px = 0, py = 64, pz = 0;
+            double px = 0, py = mirror ? 0 : 64, pz = 0;
             float yw = 0f, pt = 0f;
             boolean hasAng = false;
-            if (cx != null && cy != null && cz != null) {
+
+            if (mirror && mirrorOffset && cx != null && cy != null && cz != null) {
+                src = com.scriptcraft.screen.CameraElement.MIRROR_OFFSET_SRC;
                 px = Effects.number(cx, ctx);
                 py = Effects.number(cy, ctx);
                 pz = Effects.number(cz, ctx);
+            } else if (cx != null && cy != null && cz != null) {
+                px = Effects.number(cx, ctx);
+                py = Effects.number(cy, ctx);
+                pz = Effects.number(cz, ctx);
+                if (mirror) {
+                    src = com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC;
+                }
             } else if (sourcePlace != null) {
                 String raw = Expression.toText(sourcePlace.evaluate(ctx)).strip();
                 if (raw.startsWith("npc:") || raw.startsWith("player:") || raw.startsWith("entity:") || raw.equalsIgnoreCase("self")) {
-                    src = raw;
+                    src = mirror ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + raw) : raw;
                 } else {
                     ScriptLocation sl = Places.tryResolveLocation(sourcePlace, ctx);
                     if (sl != null) {
@@ -2184,6 +2200,7 @@ public final class Actions {
                         yw = sl.yaw();
                         pt = sl.pitch();
                         hasAng = true;
+                        if (mirror) src = com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC;
                     } else {
                         double[] parsed = com.scriptcraft.screen.CameraElement.tryParseCoords(raw);
                         if (parsed != null) {
@@ -2195,8 +2212,9 @@ public final class Actions {
                                 pt = (float) parsed[4];
                                 hasAng = true;
                             }
-                        } else {
-                            src = raw;
+                            if (mirror) src = com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC;
+                        } else if (!raw.isEmpty() && !"<none>".equals(raw)) {
+                            src = mirror ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + raw) : raw;
                         }
                     }
                 }
@@ -2243,7 +2261,8 @@ public final class Actions {
                 }
             }
             return new com.scriptcraft.screen.CameraElement(
-                    layout, com.scriptcraft.screen.CameraElement.MODE_CAMERA,
+                    layout,
+                    mirror ? com.scriptcraft.screen.CameraElement.MODE_MIRROR : com.scriptcraft.screen.CameraElement.MODE_CAMERA,
                     src, px, py, pz, yw, pt, hasAng,
                     hasLook, tlx, tly, tlz, lookTgt,
                     fov, fps, resW, resH, filter, maxDist, label, packedAction);
@@ -2584,7 +2603,11 @@ public final class Actions {
                 String labelVal = spec.labelExpr() != null ? resolved.label() : null;
                 com.scriptcraft.screen.WorldScreenManager.mutateCameraElement(ctx.server(), sid, eid, prev -> {
                     if (spec.mirror()) {
-                        return prev.withMirrorMode(spec.fov(), spec.fps(), filterVal, labelVal);
+                        return prev.withMirrorMode(
+                                resolved.camSource(), resolved.camX(), resolved.camY(), resolved.camZ(),
+                                resolved.yaw(), resolved.pitch(), resolved.hasAngles(),
+                                resolved.hasLook(), resolved.lookX(), resolved.lookY(), resolved.lookZ(), resolved.lookTarget(),
+                                spec.fov(), spec.fps(), filterVal, labelVal);
                     }
                     return prev.withCameraFeed(
                             resolved.camSource(), resolved.camX(), resolved.camY(), resolved.camZ(),
@@ -2594,6 +2617,50 @@ public final class Actions {
                 });
             } finally {
                 ctx.exitUiFormat(prevUi);
+            }
+        }
+    }
+
+    /** Цикл по всем привязкам клавиш/мыши клиента (ванильным, модовым и define keybind): loop [all] keybinds [of|for <player>]: */
+    public record LoopKeybinds(Target ownerTarget, List<Action> body) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            ServerPlayer p = ownerTarget == null ? ctx.player() : ownerTarget.first(ctx);
+            if (p == null) return;
+            List<String> ids = KeybindManager.allIds(p);
+            if (ids.isEmpty()) return;
+            int depth = ctx.enterLoop();
+            String oldVal = ctx.placeholderOrNull("loop-value");
+            String oldIdx = ctx.placeholderOrNull("loop-index");
+            String oldNum = ctx.placeholderOrNull("loop-number");
+            String oldKb = ctx.placeholderOrNull("loop-keybind");
+            try {
+                int num = 0;
+                for (String id : ids) {
+                    num++;
+                    String nStr = Integer.toString(num);
+                    ctx.setPlaceholder("loop-value", id);
+                    ctx.setPlaceholder("loop-keybind", id);
+                    ctx.setPlaceholder("loop-index", nStr);
+                    ctx.setPlaceholder("loop-number", nStr);
+                    ctx.setLoopValue(depth, id);
+                    for (Action action : body) {
+                        action.execute(ctx);
+                        if (ctx.consumeContinue() || ctx.isBreak() || ctx.isStopped() || ctx.isReturned()) {
+                            break;
+                        }
+                    }
+                    if (ctx.consumeBreak() || ctx.isStopped() || ctx.isReturned()) {
+                        break;
+                    }
+                }
+            } finally {
+                ctx.restorePlaceholder("loop-value", oldVal);
+                ctx.restorePlaceholder("loop-index", oldIdx);
+                ctx.restorePlaceholder("loop-number", oldNum);
+                ctx.restorePlaceholder("loop-keybind", oldKb);
+                ctx.exitLoop(depth);
             }
         }
     }

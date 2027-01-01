@@ -79,6 +79,9 @@ public final class ClientPiPCameraEngine {
 
     private static final Map<String, FeedSlot> FEEDS = new HashMap<>();
     private static boolean renderingPiP = false;
+    private static double activeCamX = 0.0;
+    private static double activeCamY = 64.0;
+    private static double activeCamZ = 0.0;
     private static float activeYaw = 0f;
     private static float activePitch = 0f;
     private static float activeFov = 70f;
@@ -176,6 +179,18 @@ public final class ClientPiPCameraEngine {
 
     public static boolean isRenderingPiP() {
         return renderingPiP;
+    }
+
+    public static double activeCamX() {
+        return activeCamX;
+    }
+
+    public static double activeCamY() {
+        return activeCamY;
+    }
+
+    public static double activeCamZ() {
+        return activeCamZ;
     }
 
     public static float activeYaw() {
@@ -459,46 +474,149 @@ public final class ClientPiPCameraEngine {
                     .add(screenRight.scale(uCenter * screen.worldWidth()))
                     .add(screenUp.scale(vCenter * screen.worldHeight()));
 
-            // Расстояние от глаз наблюдателя до плоскости зеркала (только со стороны отражения)
-            double d = viewerEye.subtract(mirrorCenter).dot(normal);
-            if (d <= 0.04) {
-                return;
+            String mSrc = cam.camSource();
+            boolean explicitWorldPos = CameraElement.MIRROR_POS_SRC.equals(mSrc)
+                    || mSrc.startsWith(CameraElement.MIRROR_ENT_PREFIX);
+            boolean localOffsetMode = CameraElement.MIRROR_OFFSET_SRC.equals(mSrc);
+            boolean customAim = cam.hasAngles() || cam.hasLook() || !cam.lookTarget().isEmpty();
+
+            if (explicitWorldPos) {
+                // Явная точка камеры зеркала (mirror at X Y Z | mirror camera at {loc} | mirror from npc/player/self)
+                cx = cam.camX();
+                cy = cam.camY();
+                cz = cam.camZ();
+                yaw = cam.hasAngles() ? cam.yaw() : frontYaw;
+                pitch = cam.hasAngles() ? cam.pitch() : frontPitch;
+                if (mSrc.startsWith(CameraElement.MIRROR_ENT_PREFIX)) {
+                    Entity srcEnt = findEntitySpec(mc, mSrc.substring(CameraElement.MIRROR_ENT_PREFIX.length()));
+                    if (srcEnt != null) {
+                        Vec3 ep = srcEnt.getEyePosition(partialTick);
+                        Vec3 look = srcEnt.getViewVector(partialTick);
+                        cx = ep.x + look.x * 0.35;
+                        cy = ep.y + look.y * 0.35;
+                        cz = ep.z + look.z * 0.35;
+                        if (!cam.hasAngles()) {
+                            yaw = srcEnt.getViewYRot(partialTick);
+                            pitch = srcEnt.getViewXRot(partialTick);
+                        }
+                    }
+                }
+                if (!cam.lookTarget().isEmpty()) {
+                    Entity targetEnt = findEntitySpec(mc, cam.lookTarget());
+                    if (targetEnt != null) {
+                        double tx = Mth.lerp(partialTick, targetEnt.xo, targetEnt.getX());
+                        double ty = Mth.lerp(partialTick, targetEnt.yo, targetEnt.getY()) + targetEnt.getBbHeight() * 0.72;
+                        double tz = Mth.lerp(partialTick, targetEnt.zo, targetEnt.getZ());
+                        double dx = tx - cx, dy = ty - cy, dz = tz - cz;
+                        double horiz = Math.sqrt(dx * dx + dz * dz);
+                        if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                            yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                            pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+                        }
+                    }
+                } else if (cam.hasLook()) {
+                    double dx = cam.lookX() - cx, dy = cam.lookY() - cy, dz = cam.lookZ() - cz;
+                    double horiz = Math.sqrt(dx * dx + dz * dz);
+                    if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                        yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                        pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+                    }
+                }
+                float aspect = (float) fboW / (float) Math.max(1, fboH);
+                float fovRad = Mth.clamp(cam.fov(), 25.0f, 120.0f) * Mth.DEG_TO_RAD;
+                renderDistLimit = MIRROR_RENDER_DIST;
+                projMatrix = new Matrix4f().setPerspective(fovRad, aspect, 0.05f, renderDistLimit * 1.8f);
+                BlockPos eyePos = BlockPos.containing(cx, cy, cz);
+                if (mc.level.isLoaded(eyePos) && mc.level.getBlockState(eyePos).isSolidRender(mc.level, eyePos)) {
+                    forceDisableSmartCull = true;
+                }
+            } else {
+                // Смещение точки/плоскости зеркала в локальных осях экрана (dx=вправо, dy=вверх, dz=вперёд из зеркала)
+                Vec3 worldOffset = localOffsetMode
+                        ? screenRight.scale(cam.camX()).add(screenUp.scale(cam.camY())).add(normal.scale(cam.camZ()))
+                        : Vec3.ZERO;
+                Vec3 activeCenter = mirrorCenter.add(worldOffset);
+                double d = viewerEye.subtract(activeCenter).dot(normal);
+
+                if (customAim || (localOffsetMode && d <= 0.08)) {
+                    // Фиксированная зеркальная камера от смещённой точки (когда заданы yaw/pitch/looking или наблюдатель за смещённой плоскостью)
+                    Vec3 camOrigin = localOffsetMode ? activeCenter : mirrorCenter.add(normal.scale(0.05));
+                    cx = camOrigin.x;
+                    cy = camOrigin.y;
+                    cz = camOrigin.z;
+                    yaw = cam.hasAngles() ? cam.yaw() : frontYaw;
+                    pitch = cam.hasAngles() ? cam.pitch() : frontPitch;
+                    if (!cam.lookTarget().isEmpty()) {
+                        Entity targetEnt = findEntitySpec(mc, cam.lookTarget());
+                        if (targetEnt != null) {
+                            double tx = Mth.lerp(partialTick, targetEnt.xo, targetEnt.getX());
+                            double ty = Mth.lerp(partialTick, targetEnt.yo, targetEnt.getY()) + targetEnt.getBbHeight() * 0.72;
+                            double tz = Mth.lerp(partialTick, targetEnt.zo, targetEnt.getZ());
+                            double dx = tx - cx, dy = ty - cy, dz = tz - cz;
+                            double horiz = Math.sqrt(dx * dx + dz * dz);
+                            if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                                yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                                pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+                            }
+                        }
+                    } else if (cam.hasLook()) {
+                        double dx = cam.lookX() - cx, dy = cam.lookY() - cy, dz = cam.lookZ() - cz;
+                        double horiz = Math.sqrt(dx * dx + dz * dz);
+                        if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                            yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                            pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+                        }
+                    }
+                    float aspect = (float) fboW / (float) Math.max(1, fboH);
+                    float fovRad = Mth.clamp(cam.fov(), 25.0f, 120.0f) * Mth.DEG_TO_RAD;
+                    renderDistLimit = MIRROR_RENDER_DIST;
+                    projMatrix = new Matrix4f().setPerspective(fovRad, aspect, 0.05f, renderDistLimit * 1.8f);
+                    BlockPos eyePos = BlockPos.containing(cx, cy, cz);
+                    if (mc.level.isLoaded(eyePos) && mc.level.getBlockState(eyePos).isSolidRender(mc.level, eyePos)) {
+                        forceDisableSmartCull = true;
+                    }
+                } else {
+                    // Расстояние от глаз наблюдателя до плоскости зеркала (только со стороны отражения)
+                    if (d <= 0.04) {
+                        return;
+                    }
+                    // Предотвращаем экстремальный рыбий глаз, если игрок уткнулся лицом в стекло (< 12 см),
+                    // сохраняя точное расстояние effD от виртуального глаза до плоскости зеркала
+                    double effD = Math.max(0.12, d);
+
+                    // Виртуальный глаз строго за зеркалом: при d >= 0.12 это ровно C = E - 2 * d * N
+                    Vec3 virtualEye = viewerEye.subtract(normal.scale(d + effD));
+                    cx = virtualEye.x;
+                    cy = virtualEye.y;
+                    cz = virtualEye.z;
+
+                    // Камера смотрит строго перпендикулярно ИЗ зеркала (+N), базис камеры в OpenGL:
+                    // viewX = -screenRight, viewY = screenUp, viewForward = +N -> exact yaw = frontYaw, pitch = frontPitch!
+                    yaw = frontYaw;
+                    pitch = frontPitch;
+
+                    // Несимметричная (off-axis) пирамида отсечения точно по 4 углам зеркала на ближней плоскости zNear = effD + 0.025!
+                    // Все блоки стены ПОЗАДИ зеркала (z < effD) гарантированно отсекаются ближней плоскостью OpenGL!
+                    Vec3 toMirror = activeCenter.subtract(virtualEye);
+                    float offX = (float) (-toMirror.dot(screenRight));
+                    float offY = (float) (toMirror.dot(screenUp));
+                    float near = (float) (effD + 0.025);
+                    float far = Math.max(near + 24.0f, MIRROR_RENDER_DIST * 1.5f);
+                    float k = near / (float) effD;
+
+                    float left = (offX - hw) * k;
+                    float right = (offX + hw) * k;
+                    float bottom = (offY - hh) * k;
+                    float top = (offY + hh) * k;
+                    projMatrix = new Matrix4f().setFrustum(left, right, bottom, top, near, far);
+                    renderDistLimit = MIRROR_RENDER_DIST;
+
+                    // Для сторонних рендереров (Embeddium/Sodium) отключаем smartCull у зеркала,
+                    // чтобы стена позади виртуального глаза не отсекала комнату перед зеркалом;
+                    // на ванильном Forge LevelRendererPiPMixin вообще обходит setupRender без пересборки графа чанков!
+                    forceDisableSmartCull = true;
+                }
             }
-            // Предотвращаем экстремальный рыбий глаз, если игрок уткнулся лицом в стекло (< 12 см),
-            // сохраняя точное расстояние effD от виртуального глаза до плоскости зеркала
-            double effD = Math.max(0.12, d);
-
-            // Виртуальный глаз строго за зеркалом: при d >= 0.12 это ровно C = E - 2 * d * N
-            Vec3 virtualEye = viewerEye.subtract(normal.scale(d + effD));
-            cx = virtualEye.x;
-            cy = virtualEye.y;
-            cz = virtualEye.z;
-
-            // Камера смотрит строго перпендикулярно ИЗ зеркала (+N), базис камеры в OpenGL:
-            // viewX = -screenRight, viewY = screenUp, viewForward = +N -> exact yaw = frontYaw, pitch = frontPitch!
-            yaw = frontYaw;
-            pitch = frontPitch;
-
-            // Несимметричная (off-axis) пирамида отсечения точно по 4 углам зеркала на ближней плоскости zNear = effD + 0.025!
-            // Все блоки стены ПОЗАДИ зеркала (z < effD) гарантированно отсекаются ближней плоскостью OpenGL!
-            Vec3 toMirror = mirrorCenter.subtract(virtualEye);
-            float offX = (float) (-toMirror.dot(screenRight));
-            float offY = (float) (toMirror.dot(screenUp));
-            float near = (float) (effD + 0.025);
-            float far = Math.max(near + 24.0f, MIRROR_RENDER_DIST * 1.5f);
-            float k = near / (float) effD;
-
-            float left = (offX - hw) * k;
-            float right = (offX + hw) * k;
-            float bottom = (offY - hh) * k;
-            float top = (offY + hh) * k;
-            projMatrix = new Matrix4f().setFrustum(left, right, bottom, top, near, far);
-            renderDistLimit = MIRROR_RENDER_DIST;
-
-            // Для сторонних рендереров (Embeddium/Sodium) отключаем smartCull у зеркала,
-            // чтобы стена позади виртуального глаза не отсекала комнату перед зеркалом;
-            // на ванильном Forge LevelRendererPiPMixin вообще обходит setupRender без пересборки графа чанков!
-            forceDisableSmartCull = true;
             slot.lastViewerX = viewerEye.x;
             slot.lastViewerY = viewerEye.y;
             slot.lastViewerZ = viewerEye.z;
@@ -595,6 +713,9 @@ public final class ClientPiPCameraEngine {
         PostChain prevEntEffect = lrAcc != null ? lrAcc.scriptcraft$getEntityEffect() : null;
 
         renderingPiP = true;
+        activeCamX = cx;
+        activeCamY = cy;
+        activeCamZ = cz;
         activeYaw = yaw;
         activePitch = pitch;
         activeFov = cam.fov();

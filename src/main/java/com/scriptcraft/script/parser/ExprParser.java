@@ -1000,6 +1000,66 @@ public final class ExprParser {
                 || w.equals("loop-text") || w.equals("loop_text")) {
             return new Parsed(new Expression.EventValue(w.replace('_', '-')), i + 1);
         }
+        // Живой запрос привязок клавиш/мыши (ванильных, модовых и define keybind):
+        //   all keybinds [of|for <player>]
+        //   keybind "<id>" [of|for <player>] | keybind of "<id>" [of|for <player>]
+        //   short keybind "<id>" [of|for <player>] | keybind_short "<id>" [of|for <player>] | keybind short "<id>" [of|for <player>]
+        //   keybind code "<id>" [of|for <player>] | keybind_code "<id>" [of|for <player>]
+        if ((w.equals("all") && (word(t, i + 1).equals("keybinds") || word(t, i + 1).equals("keybind")))
+                || w.equals("keybinds")) {
+            int cur = w.equals("all") ? i + 2 : i + 1;
+            Target owner = playerTarget();
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.KeybindQuery("all", null, owner), cur);
+        }
+        if (w.equals("keybind") || w.equals("keybind_short") || w.equals("keybind-short")
+                || w.equals("keybind_code") || w.equals("keybind-code")
+                || (w.equals("short") && word(t, i + 1).equals("keybind"))) {
+            String kMode = "display";
+            int cur = i + 1;
+            if (w.equals("keybind_short") || w.equals("keybind-short")) {
+                kMode = "short";
+            } else if (w.equals("keybind_code") || w.equals("keybind-code")) {
+                kMode = "code";
+            } else if (w.equals("short")) {
+                kMode = "short";
+                cur = i + 2;
+            } else {
+                String sub = word(t, cur);
+                if (sub.equals("short")) {
+                    kMode = "short";
+                    cur++;
+                } else if (sub.equals("code")) {
+                    kMode = "code";
+                    cur++;
+                }
+            }
+            if (word(t, cur).equals("of")) {
+                cur++;
+            }
+            if (cur >= t.size()) {
+                throw new ParseException(
+                        "expected keybind \"<id>\" [of <player>] (e.g. keybind \"key.inventory\" of player)",
+                        "нужно: keybind \"<id>\" [of <игрок>] (например: keybind \"key.inventory\" of player)");
+            }
+            Parsed idP = parseAtom(t, cur, false);
+            cur = idP.end();
+            Target owner = playerTarget();
+            if ((word(t, cur).equals("of") || word(t, cur).equals("for")) && cur + 1 < t.size()) {
+                TargetParser.Parsed tp = TargetParser.parse(t, cur + 1);
+                if (tp != null) {
+                    owner = tp.target();
+                    cur = tp.end();
+                }
+            }
+            return new Parsed(new Expression.KeybindQuery(kMode, idP.expression(), owner), cur);
+        }
         // Регионы (v1.4.3): event-region, all regions, players in region "<id>", region/regions of <player> | at <loc>
         if (w.equals("event-region") || w.equals("event_region")) {
             return new Parsed(new Expression.EventValue("region"), i + 1);

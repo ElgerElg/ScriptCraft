@@ -42,6 +42,13 @@ public record CameraElement(
     public static final byte MODE_CAMERA = 0;
     public static final byte MODE_MIRROR = 1;
 
+    /** Режим зеркала со смещением камеры (dx=вправо, dy=вверх, dz=вперёд из зеркала). */
+    public static final String MIRROR_OFFSET_SRC = "mirror_offset";
+    /** Режим зеркала с явными мировыми координатами камеры (camX, camY, camZ). */
+    public static final String MIRROR_POS_SRC = "mirror_pos";
+    /** Режим зеркала с привязкой камеры к сущности/NPC/игроку ("mirror_ent:npc:name"). */
+    public static final String MIRROR_ENT_PREFIX = "mirror_ent:";
+
     public static final int DEFAULT_WIDTH = 220;
     public static final int DEFAULT_HEIGHT = 140;
     public static final int DEFAULT_RES_W = 256;
@@ -148,7 +155,47 @@ public record CameraElement(
         String finalSrc = nextSrc;
 
         // Если camSource отформатировался в закодированную ScriptLocation или "x y z", извлекаем координаты!
-        if (!nextSrc.isEmpty() && !nextSrc.startsWith("npc:") && !nextSrc.startsWith("player:")
+        if (mode == MODE_MIRROR) {
+            if (MIRROR_OFFSET_SRC.equals(nextSrc) || MIRROR_POS_SRC.equals(nextSrc)) {
+                finalSrc = nextSrc;
+            } else if (nextSrc.startsWith(MIRROR_ENT_PREFIX)) {
+                String tail = nextSrc.substring(MIRROR_ENT_PREFIX.length()).strip();
+                if (!tail.isEmpty() && !tail.startsWith("npc:") && !tail.startsWith("player:")
+                        && !tail.startsWith("entity:") && !tail.equalsIgnoreCase("self")
+                        && !tail.contains("{") && !tail.contains("%")) {
+                    double[] parsed = tryParseCoords(tail);
+                    if (parsed != null) {
+                        nx = parsed[0];
+                        ny = parsed[1];
+                        nz = parsed[2];
+                        if (!nHasAng && parsed.length >= 5) {
+                            nYaw = (float) parsed[3];
+                            nPitch = (float) parsed[4];
+                            nHasAng = true;
+                        }
+                        finalSrc = MIRROR_POS_SRC;
+                    }
+                }
+            } else if (!nextSrc.isEmpty() && !nextSrc.contains("{") && !nextSrc.contains("%")) {
+                if (nextSrc.startsWith("npc:") || nextSrc.startsWith("player:")
+                        || nextSrc.startsWith("entity:") || nextSrc.equalsIgnoreCase("self")) {
+                    finalSrc = MIRROR_ENT_PREFIX + nextSrc;
+                } else {
+                    double[] parsed = tryParseCoords(nextSrc);
+                    if (parsed != null) {
+                        nx = parsed[0];
+                        ny = parsed[1];
+                        nz = parsed[2];
+                        if (!nHasAng && parsed.length >= 5) {
+                            nYaw = (float) parsed[3];
+                            nPitch = (float) parsed[4];
+                            nHasAng = true;
+                        }
+                        finalSrc = MIRROR_POS_SRC;
+                    }
+                }
+            }
+        } else if (!nextSrc.isEmpty() && !nextSrc.startsWith("npc:") && !nextSrc.startsWith("player:")
                 && !nextSrc.startsWith("entity:") && !nextSrc.contains("{") && !nextSrc.contains("%")) {
             double[] parsed = tryParseCoords(nextSrc);
             if (parsed != null) {
@@ -218,8 +265,17 @@ public record CameraElement(
     public CameraElement withMirrorMode(float nFov, int nFps,
                                         @org.jetbrains.annotations.Nullable String nFilter,
                                         @org.jetbrains.annotations.Nullable String nLabel) {
-        return new CameraElement(layout, MODE_MIRROR, "", camX, camY, camZ, yaw, pitch, false,
-                false, 0, 0, 0, "",
+        return withMirrorMode("", 0, 0, 0, 0f, 0f, false, false, 0, 0, 0, "", nFov, nFps, nFilter, nLabel);
+    }
+
+    public CameraElement withMirrorMode(String newSource, double nx, double ny, double nz,
+                                        float nYaw, float nPitch, boolean nHasAngles,
+                                        boolean nHasLook, double nlx, double nly, double nlz, String nLookTarget,
+                                        float nFov, int nFps,
+                                        @org.jetbrains.annotations.Nullable String nFilter,
+                                        @org.jetbrains.annotations.Nullable String nLabel) {
+        return new CameraElement(layout, MODE_MIRROR, newSource, nx, ny, nz, nYaw, nPitch, nHasAngles,
+                nHasLook, nlx, nly, nlz, nLookTarget,
                 nFov > 1f ? nFov : fov,
                 nFps > 0 ? nFps : fps,
                 resW, resH,

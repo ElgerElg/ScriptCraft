@@ -588,6 +588,17 @@ public interface Condition {
         }
     }
 
+    /** keybind "<id>" is [not] pressed [by <player>] / <player> is [not] pressing keybind "<id>" */
+    record KeybindPressed(Expression idExpr, Target target, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            ServerPlayer sp = target == null ? ctx.player() : target.first(ctx);
+            String id = Expression.toText(idExpr.evaluate(ctx)).strip();
+            boolean pressed = KeybindManager.isPressed(sp, id);
+            return pressed != negate;
+        }
+    }
+
     /** raycast hit [entity|block] / raycast missed */
     record RaycastHit(@Nullable String wantKind, boolean negate) implements Condition {
         @Override

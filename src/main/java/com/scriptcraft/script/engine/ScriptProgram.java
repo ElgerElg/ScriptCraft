@@ -69,6 +69,11 @@ public interface ScriptProgram {
         return java.util.List.of();
     }
 
+    /** Пользовательские привязки клавиш / мыши из "define keybind <id>:" (v1.5.8). */
+    default java.util.Map<String, com.scriptcraft.script.parser.KeybindDefinition> keybinds() {
+        return java.util.Map.of();
+    }
+
     @Nullable
     default com.scriptcraft.script.parser.ParticleDefinition particle(String id) {
         if (id == null || id.isBlank()) return null;

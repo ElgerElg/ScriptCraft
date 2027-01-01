@@ -58,7 +58,7 @@ public final class StudioAutocomplete {
 
     private enum BlockKind {
         NONE, CODE, SCREEN, LIST, HUD, DEFINE_ITEM, DEFINE_BLOCK, DEFINE_ENTITY,
-        DEFINE_ATTRIBUTE, DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT,
+        DEFINE_ATTRIBUTE, DEFINE_KEYBIND, DEFINE_REGION, DEFINE_PARTICLE, DEFINE_LOOT,
         DEFINE_PATROL, DEFINE_AI
     }
 
@@ -74,6 +74,7 @@ public final class StudioAutocomplete {
     private static final List<Spec> GUI_MODIFIERS = new ArrayList<>();
     private static final List<Spec> DEFINE_PROPS = new ArrayList<>();
     private static final List<Spec> ATTRIBUTE_PROPS = new ArrayList<>();
+    private static final List<Spec> KEYBIND_PROPS = new ArrayList<>();
     private static final List<Spec> REGION_PROPS = new ArrayList<>();
     private static final List<Spec> PARTICLE_PROPS = new ArrayList<>();
     private static final List<Spec> LOOT_PROPS = new ArrayList<>();
@@ -139,6 +140,9 @@ public final class StudioAutocomplete {
         ev("on key $0 in screen \"\":", "on key <клавиша> in screen \"...\":", "горячая клавиша GUI", "on player key in screen gui");
         ev("on key release $0:", "on key release <клавиша>:", "%key%", "on player key release отпустил");
         ev("on key hold $0:", "on key hold <клавиша>:", "%key%", "on player key hold удержание");
+        ev("on keybind \"$0\":", "on keybind \"<id>\":", "%keybind%, %key%, %key_short%, %key_code%, %screen%", "on keybind press custom controls управление клавиша мышь");
+        ev("on keybind release \"$0\":", "on keybind release \"<id>\":", "%keybind%, %key%, %key_short%, %key_code%", "on keybind release custom controls отпустил");
+        ev("on keybind hold \"$0\":", "on keybind hold \"<id>\":", "%keybind%, %key%, %key_short%, %key_code%", "on keybind hold custom controls удержание");
         ev("on open $0:", "on open <pause|chat|inventory|death|tab|chest|stats|...>:", "cancel, %menu%", "on player open menu inventory chat pause esc tab death stats social sleep");
         ev("on open pause:", "on open pause: (замена ESC меню)", "cancel, %menu%", "on open pause esc menu escape пауза");
         ev("on open chat:", "on open chat: (замена ванильного чата)", "cancel, %menu%", "on open chat menu чат");
@@ -248,6 +252,13 @@ public final class StudioAutocomplete {
         TOP_STRUCTURES.add(new Spec("define skin $0:", "define skin <id>:", "DEF", COL_DEF, "пресет скина (файл/URL/ник, HD, прозрачность, слои, свечение)", "define skin hd slim steve alex translucent glow cape скин"));
         TOP_STRUCTURES.add(new Spec("define recipe $0:", "define recipe <id>:", "DEF", COL_DEF, "кастомный рецепт верстака/печи/камнереза (горячий /sc reload!)", "define recipe craft shaped shapeless smelting stonecutting рецепт крафт"));
         TOP_STRUCTURES.add(new Spec("define attribute $0:", "define attribute <id>:", "DEF", COL_DEF, "числовой атрибут сущности", "define attribute атрибут"));
+        TOP_STRUCTURES.add(new Spec("define keybind \"$0\":", "define keybind \"<id>\":", "DEF", COL_DEF, "свой элемент управления в ванильных Настройках → Управление (клавиатура/мышь)", "define keybind key controls управление бинд клавиша мышь"));
+        for (String tpl : List.of("name: \"Действие\"", "category: \"Мой сервер\"", "default: f", "default: mouse_4", "default: none", "in_gui: false"))
+            KEYBIND_PROPS.add(new Spec(tpl, tpl, "KEY", COL_DEF, "параметр define keybind", tpl));
+        expr("keybind \"$0\" of player", "локализованное имя забинденной клавиши/мыши игрока (ванильной, модовой или define keybind)", "keybind key controls бинд клавиша мышь");
+        expr("short keybind \"$0\" of player", "короткий бейдж клавиши/мыши для HUD (E, F, RMB, M4, Space, LShift)", "short keybind_short badge бинд");
+        expr("keybind code \"$0\" of player", "системный код Minecraft (key.keyboard.f, key.mouse.right, key.mouse.4)", "keybind code keybind_code код");
+        expr("all keybinds of player", "список всех ID привязок клиента (ванильных + всех модов + define keybind)", "all keybinds list список всех биндов клавиш");
         for (String tpl : List.of("target: players", "target: mobs", "target: all", "type: number",
                 "default: 20", "min: 0", "max: 20", "regen: 2", "delay: 5"))
             ATTRIBUTE_PROPS.add(new Spec(tpl, tpl, "ATR", COL_DEF, "атрибут · время в секундах", tpl));
@@ -551,9 +562,9 @@ public final class StudioAutocomplete {
         eff("create world screen \"$0\" in front of player distance 1.7 facing player size 2.2x1.5 resolution 320x220 clickable \"button,list\" click_sound \"minecraft:ui.button.click\":", "create world screen \"<id>\" in front of player distance <N> facing player ...", "3D-экран перед лицом игрока с фильтром кликов и звуком", "create world 3d screen in front of facing clickable click_sound перед игроком");
         eff("create world screen \"$0\" in front of player distance 3.0 size 2.4x1.4 hologram spin 40 clickable none:", "create world screen \"<id>\" ... hologram spin|billboard|vertical [clickable none]:", "вращающаяся 3D-голограмма в мире", "create world 3d screen hologram spin billboard vertical голограмма");
         eff("create world screen \"$0\" at targeted block facing north size 3x2 camera at 0 70 0 yaw 0 pitch 15 fov 75 fps 15 cam_res 320x200 filter crt label \"CAM-01\"", "create world screen \"<id>\" at <лок> facing <dir> size WxH camera at <X Y Z|лок|npc> [yaw Y] [pitch P] [looking at ...] [fov N] [fps N] [cam_res WxH] [filter crt|nightvision|thermal|gray|none] [label \"...\"]", "живой 3D-монитор / CCTV-камера в мире (Render-to-Texture PiP)", "create world 3d screen camera cctv monitor live pip render texture filter crt nightvision thermal камера монитор");
-        eff("create world screen \"$0\" at targeted block facing north size 2x2.5 mirror fov 75 fps 20 cam_res 256x320", "create world screen \"<id>\" at <лок> facing <dir> size WxH mirror [fov N] [fps N] [cam_res WxH] [filter ...]", "живое 3D-зеркало в мире (плоское отражение игрока и комнаты)", "create world 3d screen mirror reflection зеркало отражение");
+        eff("create world screen \"$0\" at targeted block facing north size 2x2.5 mirror offset 0 0 0.15 fov 75 fps 20 cam_res 256x320", "create world screen \"<id>\" at <лок> facing <dir> size WxH mirror [offset dx dy dz | camera at X Y Z|лок] [yaw Y] [pitch P] [fov N] [fps N] [cam_res WxH] [filter ...]", "живое 3D-зеркало в мире (авто-отражение, локальное смещение offset или явная точка камеры)", "create world 3d screen mirror reflection offset camera at зеркало отражение камера");
         eff("set camera of world screen \"$0\" to 0 70 0 yaw 90 pitch 15 filter crt label \"CAM-02\"", "set camera of world screen \"<id>\" [element \"<el>\"] to <X Y Z|лок|npc> [yaw Y] [pitch P] [looking at ...] [fov N] [fps N] [filter ...] [label \"...\"]", "переключить камеру или фильтр на 3D-мониторе в реальном времени", "set camera of world 3d screen switch cctv переключить камеру");
-        eff("set mirror of world screen \"$0\" fov 75 fps 20 filter none", "set mirror of world screen \"<id>\" [element \"<el>\"] [fov N] [fps N] [filter ...]", "переключить 3D-монитор в режим живого зеркала", "set mirror of world 3d screen зеркало");
+        eff("set mirror of world screen \"$0\" offset 0 0 0.15 fov 75 fps 20 filter none", "set mirror of world screen \"<id>\" [element \"<el>\"] [offset dx dy dz | at X Y Z|лок] [fov N] [fps N] [filter ...]", "переключить 3D-монитор в режим живого зеркала (с опциональным смещением/точкой камеры)", "set mirror of world 3d screen offset camera зеркало");
         eff("update world screen \"$0\":", "update world screen \"<id>\":", "обновить элементы мирового 3D-экрана без пересоздания", "update world 3d screen обновить мировой экран");
         eff("set text of world screen \"$0\" element \"\" to \"\"", "set text of world screen \"<id>\" element \"<el>\" to <текст>", "изменить текст элемента на мировом 3D-экране", "set text of world 3d screen element");
         eff("set value of world screen \"$0\" element \"\" to ", "set value of world screen \"<id>\" element \"<el>\" to <знач>", "изменить значение toggle/slider/bar на 3D-экране", "set value of world 3d screen element");
@@ -895,7 +906,13 @@ public final class StudioAutocomplete {
         ph("%from%", "предыдущий мир/режим", "world change gamemode change");
         ph("%gamemode%", "режим игры", "gamemode change");
         ph("%command%", "выполненная команда", "command");
-        ph("%key%", "нажатая клавиша", "key key release key hold");
+        ph("%key%", "нажатая клавиша (или имя забинденной кнопки в on keybind)", "key key release key hold keybind");
+        ph("%keybind%", "ID нажатой пользовательской привязки (в on keybind)", "keybind custom controls");
+        ph("%key_short%", "короткий бейдж забинденной кнопки в on keybind (F, RMB, M4, Space)", "keybind key_short");
+        ph("%key_code%", "системный код кнопки Minecraft в on keybind (key.keyboard.f, key.mouse.4)", "keybind key_code");
+        ph("%keybind:key.inventory%", "живое (0 мс) имя ЛЮБОЙ клавиши/мыши клиента (ванильной, модовой или define keybind)", "keybind live hud controls vanilla mod бинд клавиша мышь");
+        ph("%keybind_short:key.use%", "живой (0 мс) короткий бейдж клавиши/мыши клиента для HUD (RMB, LMB, M4, E, Space)", "keybind_short live hud badge бинд");
+        ph("%keybind_code:key.attack%", "живой системный код клавиши/мыши клиента (key.mouse.left, key.keyboard.f)", "keybind_code live hud code");
         ph("%client_time%", "локальное реальное время клиента (HH:mm)", "client real time clock hud");
         ph("%client_time_sec%", "локальное реальное время клиента с секундами (HH:mm:ss)", "client real time sec clock hud");
         ph("%client_date%", "локальная реальная дата клиента (dd.MM.yyyy)", "client real date hud");
@@ -992,7 +1009,7 @@ public final class StudioAutocomplete {
         gui("player \"%player%\" at 0 0 size 64x96 anchor center scale 32 look cursor", "player \"<ник/скин>\" at X Y ...", "3D-игрок со скином и бронёй", "player skin 3d model avatar");
         gui("entity \"minecraft:$0\" at 0 0 size 64x96 anchor center spin right speed 35", "entity \"<id>\" at X Y ...", "3D-модель любой сущности", "entity mob 3d model");
         gui("camera \"$0\" from 0 70 0 yaw 0 pitch 15 fov 75 fps 15 res 256x160 filter crt label \"CAM-01\" at 8 24 size 220x130 layer 1", "camera \"<id>\" from <X Y Z|лок|npc> [looking at ...] [fov/fps/res/filter/label] at X Y size WxH", "живой видеопоток камеры внутри 3D-экрана (мультиэкранный CCTV-пост)", "camera cam cctv monitor pip live feed камера монитор");
-        gui("mirror \"$0\" fov 75 fps 20 res 256x256 at 0 0 size 220x220 layer 1", "mirror \"<id>\" [fov/fps/res/filter] at X Y size WxH", "панель живого зеркала внутри 3D-экрана", "mirror reflection зеркало отражение");
+        gui("mirror \"$0\" offset 0 0 0.15 fov 75 fps 20 res 256x256 at 0 0 size 220x220 layer 1", "mirror \"<id>\" [offset dx dy dz | from X Y Z|лок] [fov/fps/res/filter] at X Y size WxH", "панель живого зеркала внутри 3D-экрана (с опциональным смещением или точкой камеры)", "mirror reflection offset from зеркало отражение");
         gui("list vertical at 0 0 size 180x140 anchor center row_height 22 scrollbar id $0:", "list vertical at X Y size WxH ...:", "прокручиваемый список", "list from vertical horizontal");
 
         GUI_LIST_ROWS.add(new Spec("row \"$0\" mid \"\" right \"\" hover_sound ui.button.click keep open", "row \"<текст>\" [mid/right/left_box/mid_box/right_box/row_bg/text_anim]", "GUI", COL_GUI, "строка списка (3 колонки, боксы, визуал)", "row item icon head badge bar button mid right left_box mid_box right_box row_bg row_grad row_border row_accent text_anim on_hover hover_sound"));
@@ -1317,6 +1334,9 @@ public final class StudioAutocomplete {
         wmod("click_sound \"none\"", "отключить звук клика по умолчанию на 3D-экране");
         wmod("enter_anim pop", "анимация появления 3D-экрана (fade|pop|slide_up|...)");
         wmod("idle_anim float", "фоновая анимация 3D-экрана (float|pulse|...)");
+        wmod("mirror offset 0 0 0.15", "зеркало с локальным смещением камеры (dx=вправо, dy=вверх, dz=вперёд из зеркала)");
+        wmod("mirror camera at 0 70 0", "зеркало с явными координатами или {локацией} камеры");
+        wmod("offset 0 0 0.15", "смещение камеры зеркала от поверхности (вправо, вверх, вперёд)");
         wmod("exit_anim fade_out", "анимация исчезновения 3D-экрана");
 
         bamod("hold", "удержать последний кадр анимации (включая хитбокс hitbox_on_animate!)");
@@ -1539,13 +1559,14 @@ public final class StudioAutocomplete {
             scorePool(DEFINE_PROPS, trimmed.toLowerCase(Locale.ROOT), true, scored);
             return packResult(indentCols, trimmed, scored, manual);
         }
-        if (blockKind == BlockKind.DEFINE_ATTRIBUTE || blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE
+        if (blockKind == BlockKind.DEFINE_ATTRIBUTE || blockKind == BlockKind.DEFINE_KEYBIND || blockKind == BlockKind.DEFINE_REGION || blockKind == BlockKind.DEFINE_PARTICLE
                 || blockKind == BlockKind.DEFINE_LOOT || blockKind == BlockKind.DEFINE_PATROL || blockKind == BlockKind.DEFINE_AI) {
             if (!manual && trimmed.length() < 2) {
                 return null;
             }
             List<Spec> pool = switch (blockKind) {
                 case DEFINE_ATTRIBUTE -> ATTRIBUTE_PROPS;
+                case DEFINE_KEYBIND -> KEYBIND_PROPS;
                 case DEFINE_REGION -> REGION_PROPS;
                 case DEFINE_PARTICLE -> PARTICLE_PROPS;
                 case DEFINE_PATROL -> PATROL_PROPS;
@@ -1896,6 +1917,7 @@ public final class StudioAutocomplete {
                     return BlockKind.DEFINE_ENTITY;
                 }
                 if (low.startsWith("define attribute ") && low.endsWith(":")) return BlockKind.DEFINE_ATTRIBUTE;
+                if ((low.startsWith("define keybind ") || low.startsWith("define key ")) && low.endsWith(":")) return BlockKind.DEFINE_KEYBIND;
                 if ((low.startsWith("define region ") || low.startsWith("define zone ")) && low.endsWith(":")) {
                     return BlockKind.DEFINE_REGION;
                 }

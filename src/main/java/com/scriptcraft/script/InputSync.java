@@ -109,6 +109,7 @@ public final class InputSync {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             InputPolicy.refresh(player);
         }
+        com.scriptcraft.script.runtime.KeybindManager.sync(server);
     }
 
     private static String baseKey(String filter) {

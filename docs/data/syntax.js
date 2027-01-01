@@ -41,6 +41,14 @@ window.SC_DOCS.syntax = {
       "eff-teleport": {
         ru: "Телепортация в локацию с `yaw`/`pitch` и команды поворота взгляда теперь автоматически выравнивают тело (`yBodyRot`) по направлению взгляда (устранён ванильный перекрут торса, ломавший анимации игрока); добавлен опциональный флаг `keep_body` для сохранения ванильного поведения.",
         en: "Teleporting to a location with `yaw`/`pitch` and facing commands now automatically align the player's body (`yBodyRot`) to match look yaw (fixing vanilla torso twist that broke player animations); added optional `keep_body` flag to preserve vanilla behavior."
+      },
+      "screen-world-pip-camera": {
+        ru: "Исправлено смещение высоты камеры (`+1.62` блока от `Camera.eyeHeight` игрока) у всех зеркал и CCTV-камер на 3D-экранах через `CameraPiPMixin` — теперь и зеркало, и камеры наблюдения рендерятся ровно из расчётной/указанной точки. Также добавлен синтаксис ручного задания расположения камеры зеркала прямо в строке: локальное смещение от зеркала `mirror offset|cam_offset <dx> <dy> <dz>` (вправо / вверх / вперёд из зеркала) или точная мировая точка `mirror at|camera at|from <X Y Z | {loc} | npc \"...\" | player \"...\" | self> [yaw <Y>] [pitch <P>] [looking at ...]` — работает в `create world screen`, внутри элементов `mirror \"<id>\"` и в `set mirror of world screen`.",
+        en: "Fixed the `+1.62`-block vertical camera offset caused by player `Camera.eyeHeight` across all 3D screen mirrors and CCTV feeds via `CameraPiPMixin`, placing every mirror reflection and camera at its exact coordinates. Also added explicit mirror camera placement syntax right on the line: mirror-local offset `mirror offset|cam_offset <dx> <dy> <dz>` (right / up / forward out of the mirror) or explicit world location `mirror at|camera at|from <X Y Z | {loc} | npc \"...\" | player \"...\" | self> [yaw <Y>] [pitch <P>] [looking at ...]` across `create world screen`, `mirror \"<id>\"` elements, and `set mirror of world screen`."
+      },
+      "struct-define-keybind": {
+        ru: "Добавлена система пользовательских элементов управления в ванильных «Настройки → Управление → Назначение клавиш» (`define keybind \"<id>\":` с `name`, `category`, `default` для клавиш и кнопок мыши, `in_gui`, сохранением переназначений и живым `/sc reload` без перезапуска, событиями `on keybind [release|hold] \"<id>\":` и условием `player is pressing keybind \"<id>\"`), а также **живое чтение ЛЮБОЙ привязки клавиши или мыши клиента (ванильной, любого мода или кастомной) по ID в реальном времени**: 0-мс клиентские плейсхолдеры `%keybind:<id>%`, `%keybind_short:<id>%`, `%keybind_code:<id>%`, `%key:<id>%` в HUD, GUI, 3D-экранах и вейпоинтах (обновляются мгновенно при смене в «Управлении»!) + серверные выражения `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player` и `all keybinds of player`.",
+        en: "Added custom keybinds directly inside Minecraft's vanilla Options → Controls → Key Binds (`define keybind \"<id>\":` with `name`, `category`, keyboard/mouse `default`, `in_gui`, persistent rebinds, hot `/sc reload` without restart, `on keybind [release|hold] \"<id>\":` events, and `player is pressing keybind \"<id>\"` condition), plus **real-time querying of ANY client key or mouse binding (vanilla, any installed mod, or custom) by ID**: zero-latency client placeholders `%keybind:<id>%`, `%keybind_short:<id>%`, `%keybind_code:<id>%`, `%key:<id>%` across HUD, GUI, 3D screens, and waypoints (updating instantly when rebound in Controls!) alongside server expressions `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player`, and `all keybinds of player`."
       }
     },
     "1.5.7": {
@@ -7675,22 +7683,31 @@ on world screen click:
     },
     syntax: [
       "create world screen \"<id>\" at <X Y Z | location> [facing <dir|target>] [size <W>x<H>] camera at <X Y Z | location | npc \"<name>\" | player \"<name>\" | self> [yaw <deg>] [pitch <deg>] [looking at <X Y Z | npc \"<name>\" | player \"<name>\" | self>] [fov <25..130>] [fps <1..30>] [cam_res <W>x<H>] [filter <crt|nightvision|thermal|gray|none>] [cam_distance <blocks>] [label \"<text>\"][:]",
-      "create world screen \"<id>\" at <X Y Z | location> [facing <dir|target>] [size <W>x<H>] mirror [fov <25..130>] [fps <1..30>] [cam_res <W>x<H>] [filter <none|crt|nightvision|thermal|gray>] [cam_distance <blocks>] [label \"<text>\"][:]",
+      "create world screen \"<id>\" at <X Y Z | location> [facing <dir|target>] [size <W>x<H>] mirror [offset|cam_offset <dx> <dy> <dz> | [camera] at|from <X Y Z | location | npc \"<name>\" | player \"<name>\" | self>] [yaw <deg>] [pitch <deg>] [looking at ...] [fov <25..130>] [fps <1..30>] [cam_res <W>x<H>] [filter <none|crt|nightvision|thermal|gray>] [cam_distance <blocks>] [label \"<text>\"][:]",
       "camera \"<el_id>\" from|at <X Y Z | {loc} | npc \"<name>\" | player \"<name>\" | self> [yaw <deg>] [pitch <deg>] [looking at <X Y Z | npc \"<name>\" | player \"<name>\" | self>] [fov <N>] [fps <N>] [res <W>x<H>] [filter <...>] [distance <blocks>] [label \"<text>\"] at <X> <Y> size <W>x<H> [layer <N>]",
-      "mirror \"<el_id>\" [fov <N>] [fps <N>] [res <W>x<H>] [filter <...>] [distance <blocks>] [label \"<text>\"] at <X> <Y> size <W>x<H> [layer <N>]",
+      "mirror \"<el_id>\" [offset|cam_offset <dx> <dy> <dz> | from|cam <X Y Z | {loc} | npc \"<name>\" | player \"<name>\" | self>] [yaw <deg>] [pitch <deg>] [looking at ...] [fov <N>] [fps <N>] [res <W>x<H>] [filter <...>] [distance <blocks>] [label \"<text>\"] at <X> <Y> size <W>x<H> [layer <N>]",
       "set camera of world screen \"<id>\" [element \"<el_id>\"] to <X Y Z | location | npc \"<name>\" | player \"<name>\" | self> [yaw <deg>] [pitch <deg>] [looking at ...] [fov <N>] [fps <N>] [filter <...>] [label \"<text>\"]",
-      "set mirror of world screen \"<id>\" [element \"<el_id>\"] [fov <N>] [fps <N>] [filter <...>] [label \"<text>\"]"
+      "set mirror of world screen \"<id>\" [element \"<el_id>\"] [offset|cam_offset <dx> <dy> <dz> | [camera] at|from|to <X Y Z | location | ...>] [yaw <deg>] [pitch <deg>] [looking at ...] [fov <N>] [fps <N>] [filter <...>] [label \"<text>\"]"
     ],
     desc: {
-      ru: "Рендерит живой 3D-вид мира прямо в текстуру мирового 3D-экрана (**Render-to-Texture / Picture-in-Picture** через внеэкранный FBO, **v1.5.6**, улучшено в **v1.5.7**)! Работает на ванильном Forge без дополнительных модов (включая Fast, Fancy и Fabulous графику).\n• **Два удобных способа создания:**\n  1. **Весь экран целиком** — добавьте `camera at ...` или `mirror` прямо в строку `create world screen` (двоеточие необязательно: без `:` создастся чистый монитор/зеркало, а с `:` можно наложить поверх живого видео кнопки, текст, рамки и HUD-элементы!).\n  2. **Мультиэкранный пост охраны** — ставьте несколько элементов `camera \"<id>\"` и `mirror \"<id>\"` внутри одного `create world screen` с произвольными `at X Y size WxH`.\n• **Физически точные плоские зеркала (`mirror`, обновлено в v1.5.7):** виртуальный отражённый глаз размещается строго за плоскостью зеркала (`C = E - 2·d·N`), а матрица проекции строит точную несимметричную пирамиду отсечения (**Off-Axis Perspective Frustum**) по 4 физическим углам зеркала (работает для вертикальных, наклонных, двусторонних и вложенных зеркал, без растяжения при любых пропорциях `size WxH` и с поддержкой камеры F5). Ближняя плоскость (`zNear = d + 0.025`) автоматически срезает стену позади зеркала — игрок видит себя в 3D в натуральную величину со скином, бронёй, 3D-пропами, эмоциями и живым параллаксом при ходьбе!\n• **Слежение за целями и камеры на NPC:** можно закрепить камеру на точке `X Y Z`, локации `{cam_loc}`, игроке или NPC (`from npc \"drone\"`), а также направить объектив на движущуюся цель (`looking at npc \"guard\"` / `looking at self`) — монитор будет плавно следить за ней в реальном времени.\n• **Видеофильтры (`filter`):** `none` (чистый цвет), `crt` (сканлайны в 1 draw call + бегущая полоса + уголки), `nightvision` (прибор ночного видения), `thermal` (тепловизор с перекрестием), `gray` (монохромный CCTV). Опция `label \"...\"` рисует сверху плашку с мигающим красным индикатором `● REC`.\n• **Переключение каналов в рантайме:** `set camera of world screen \"<id>\" [element \"<el>\"] to ...` и `set mirror of world screen \"<id>\"` мгновенно переключают точку обзора, фильтр и подпись по кнопке на самом 3D-мониторе!\n• **Глубокая оптимизация FPS (улучшено в v1.5.7):** захват выполняется строго ДО основного кадра (0 рекурсии: зеркала в зеркалах показывают тонированное стекло), максимум **1 FBO-рендер за кадр** с адаптивной защитой бюджета кадра, без фоновых пересборок графа чанков (`LevelRendererPiPMixin` отбирает видимые секции локально из `ViewArea` в радиусе 56–80 блоков с Early-Z сортировкой и пропускает компиляцию чанков, `pick`, облака и тяжёлые оверлеи), автоснижением FPS по дистанции (`>14` и `>28` блоков) и при неподвижном наблюдателе, индивидуальными `fps` (`1..30`, по умолчанию `15`) и `cam_res`/`res` (`64..512`, по умолчанию `256x160`), отсечкой за спиной и по `distance` (`4..64`, по умолчанию `32`) и автоочисткой VRAM через 10 секунд.",
-      en: "Renders live 3D world feeds directly onto in-world 3D screens (**Render-to-Texture / Picture-in-Picture** via offscreen FBOs, **v1.5.6**, enhanced in **v1.5.7**)! Works on vanilla Forge with zero extra mods across Fast, Fancy, and Fabulous graphics.\n• **Two flexible ways to build:**\n  1. **Whole-screen monitor or mirror** — append `camera at ...` or `mirror` directly to `create world screen` (the `:` block is optional: omit `:` for a standalone monitor/mirror, or add `:` to layer interactive buttons, REC badges, and overlays on top of the live video!).\n  2. **Multi-feed security desk** — place multiple `camera \"<id>\"` and `mirror \"<id>\"` elements inside a single `create world screen` with custom `at X Y size WxH` panels.\n• **Physically Accurate Planar Mirrors (`mirror`, upgraded in v1.5.7):** places the virtual reflected eye behind the mirror plane (`C = E - 2·d·N`) and projects through an exact **Off-Axis Perspective Frustum** matched to the mirror's 4 physical corners (supporting vertical, tilted, double-sided, and sub-panel mirrors with distortion-free 1:1 proportions at any `size WxH` and full F5 third-person support). The near plane (`zNear = d + 0.025`) cleanly clips walls behind the mirror so players see a true-scale 3D reflection with skins, armor, 3D props, emotes, and natural walking parallax!\n• **Live Tracking & Bodycams:** anchor a camera to `X Y Z`, a `{loc}` variable, a player, or an NPC (`from npc \"drone\"`), and aim it dynamically at moving targets (`looking at npc \"guard\"` / `looking at self`) to track them smoothly in real time.\n• **Video Filters (`filter`):** `none` (full color), `crt` (single-draw-call batched scanlines, rolling bar & corner brackets), `nightvision` (green NVG), `thermal` (amber thermal crosshair), `gray` (monochrome CCTV). Adding `label \"...\"` renders a blinking red `● REC` status badge.\n• **Runtime Channel Switching:** call `set camera of world screen \"<id>\" [element \"<el>\"] to ...` or `set mirror of world screen \"<id>\"` from a button click to switch feeds, filters, or labels instantaneously!\n• **Deep FPS Optimization (upgraded in v1.5.7):** captures cleanly before the main world frame (zero recursion — mirrors inside mirrors draw tinted glass), strictly capped at **1 FBO capture per frame** with an adaptive frame-time cooldown, bypassing background chunk-graph rebuilds (`LevelRendererPiPMixin` queries compiled sections directly from `ViewArea` within a 56–80 block radius sorted front-to-back for Early-Z while skipping chunk compilation, `pick`, clouds, and heavy world overlays), distance (`>14` and `>28` blocks) & stationary-viewer FPS throttling, per-camera `fps` (`1..30`, default `15`) and `cam_res`/`res` (`64..512`, default `256x160`), frustum & `distance` culling (`4..64`, default `32`), and automatic VRAM cleanup after 10 seconds idle."
+      ru: "Рендерит живой 3D-вид мира прямо в текстуру мирового 3D-экрана (**Render-to-Texture / Picture-in-Picture** через внеэкранный FBO, **v1.5.6**, улучшено в **v1.5.7–1.5.8**)! Работает на ванильном Forge без дополнительных модов (включая Fast, Fancy и Fabulous графику).\n• **Два удобных способа создания:**\n  1. **Весь экран целиком** — добавьте `camera at ...` или `mirror` прямо в строку `create world screen` (двоеточие необязательно: без `:` создастся чистый монитор/зеркало, а с `:` можно наложить поверх живого видео кнопки, текст, рамки и HUD-элементы!).\n  2. **Мультиэкранный пост охраны** — ставьте несколько элементов `camera \"<id>\"` и `mirror \"<id>\"` внутри одного `create world screen` с произвольными `at X Y size WxH`.\n• **Физически точные плоские зеркала + явная позиция камеры зеркала (исправлено в v1.5.8):** через `CameraPiPMixin` устранено ванильное смещение высоты `+1.62` от `Camera.eyeHeight` игрока — виртуальный отражённый глаз (`C = E - 2·d·N`) и все CCTV-камеры теперь рендерятся строго из расчётной точки. По умолчанию `mirror` строит точную несимметричную пирамиду отсечения (**Off-Axis Perspective Frustum**) по 4 физическим углам зеркала (без искажений при любых пропорциях, с автоотсечением стены позади зеркала и поддержкой F5). Если зеркало встроено в нишу/раму или нужно сместить/вынести камеру вручную, добавьте прямо после `mirror`:\n  - `offset <dx> <dy> <dz>` (или `cam_offset <dx> <dy> <dz>`) — локальное смещение камеры относительно поверхности зеркала (`dx` вправо, `dy` вверх, `dz` вперёд из зеркала в сторону игрока, например `mirror offset 0 0 0.15`);\n  - `camera at <X Y Z | {loc}>` (или `mirror at <X Y Z | {loc}>`, `mirror from npc \"...\"`) + опционально `yaw <Y> pitch <P>` или `looking at ...` — размещает зеркальную камеру в конкретной мировой точке/локации (сохраняя горизонтальное зеркальное отражение!).\n• **Слежение за целями и камеры на NPC:** можно закрепить камеру на точке `X Y Z`, локации `{cam_loc}`, игроке или NPC (`from npc \"drone\"`), а также направить объектив на движущуюся цель (`looking at npc \"guard\"` / `looking at self`) — монитор будет плавно следить за ней в реальном времени.\n• **Видеофильтры (`filter`):** `none` (чистый цвет), `crt` (сканлайны в 1 draw call + бегущая полоса + уголки), `nightvision` (прибор ночного видения), `thermal` (тепловизор с перекрестием), `gray` (монохромный CCTV). Опция `label \"...\"` рисует сверху плашку с мигающим красным индикатором `● REC`.\n• **Переключение каналов в рантайме:** `set camera of world screen \"<id>\" [element \"<el>\"] to ...` и `set mirror of world screen \"<id>\" [offset ... | at ...]` мгновенно переключают точку обзора, смещение зеркала, фильтр и подпись по кнопке на самом 3D-мониторе!\n• **Глубокая оптимизация FPS:** захват выполняется строго ДО основного кадра (0 рекурсии: зеркала в зеркалах показывают тонированное стекло), максимум **1 FBO-рендер за кадр** с адаптивной защитой бюджета кадра, без фоновых пересборок графа чанков (`LevelRendererPiPMixin`), автоснижением FPS по дистанции (`>14` и `>28` блоков) и при неподвижном наблюдателе, индивидуальными `fps` (`1..30`, по умолчанию `15`) и `cam_res`/`res` (`64..512`, по умолчанию `256x160`), отсечкой за спиной и по `distance` (`4..64`, по умолчанию `32`) и автоочисткой VRAM через 10 секунд.",
+      en: "Renders live 3D world feeds directly onto in-world 3D screens (**Render-to-Texture / Picture-in-Picture** via offscreen FBOs, **v1.5.6**, enhanced in **v1.5.7–1.5.8**)! Works on vanilla Forge with zero extra mods across Fast, Fancy, and Fabulous graphics.\n• **Two flexible ways to build:**\n  1. **Whole-screen monitor or mirror** — append `camera at ...` or `mirror` directly to `create world screen` (the `:` block is optional: omit `:` for a standalone monitor/mirror, or add `:` to layer interactive buttons, REC badges, and overlays on top of the live video!).\n  2. **Multi-feed security desk** — place multiple `camera \"<id>\"` and `mirror \"<id>\"` elements inside a single `create world screen` with custom `at X Y size WxH` panels.\n• **Physically Accurate Planar Mirrors + Explicit Mirror Camera Placement (fixed in v1.5.8):** `CameraPiPMixin` eliminates the vanilla `+1.62`-block `Camera.eyeHeight` offset on both mirrors and CCTV cameras, placing the virtual eye and camera at exact world coordinates. By default, `mirror` builds an exact **Off-Axis Perspective Frustum** fitted to the mirror's 4 physical corners (distortion-free 1:1 proportions, automatic backing-wall near clipping, and full F5 support). When placing a mirror inside a recessed wall/frame or needing custom camera placement, append directly after `mirror`:\n  - `offset <dx> <dy> <dz>` (or `cam_offset <dx> <dy> <dz>`) — mirror-local camera offset (`dx` right, `dy` up, `dz` forward out of the mirror toward the viewer, e.g. `mirror offset 0 0 0.15`);\n  - `camera at <X Y Z | {loc}>` (or `mirror at <X Y Z | {loc}>`, `mirror from npc \"...\"`) plus optional `yaw <Y> pitch <P>` or `looking at ...` — places the mirror camera at an explicit world coordinate or location while keeping horizontal mirror reflection!\n• **Live Tracking & Bodycams:** anchor a camera to `X Y Z`, a `{loc}` variable, a player, or an NPC (`from npc \"drone\"`), and aim it dynamically at moving targets (`looking at npc \"guard\"` / `looking at self`) to track them smoothly in real time.\n• **Video Filters (`filter`):** `none` (full color), `crt` (single-draw-call batched scanlines, rolling bar & corner brackets), `nightvision` (green NVG), `thermal` (amber thermal crosshair), `gray` (monochrome CCTV). Adding `label \"...\"` renders a blinking red `● REC` status badge.\n• **Runtime Channel Switching:** call `set camera of world screen \"<id>\" [element \"<el>\"] to ...` or `set mirror of world screen \"<id>\" [offset ... | at ...]` from a button click to switch feeds, mirror offsets, filters, or labels instantaneously!\n• **Deep FPS Optimization:** captures cleanly before the main world frame (zero recursion — mirrors inside mirrors draw tinted glass), strictly capped at **1 FBO capture per frame** with an adaptive frame-time cooldown, bypassing background chunk-graph rebuilds (`LevelRendererPiPMixin`), distance (`>14` and `>28` blocks) & stationary-viewer FPS throttling, per-camera `fps` (`1..30`, default `15`) and `cam_res`/`res` (`64..512`, default `256x160`), frustum & `distance` culling (`4..64`, default `32`), and automatic VRAM cleanup after 10 seconds idle."
     },
     example: {
-      ru: `# 1. Живое настенное зеркало (одной строкой!)
+      ru: `# 1. Живое настенное зеркало (точное авто-отражение + смещение камеры от ниши или явная точка!)
 command /mirror_here:
 	create world screen "wall_mirror" in front of player distance 2.0 facing player size 2x2.6 mirror fov 75 fps 20 cam_res 256x320
 
-# 2. Интерактивный CCTV-монитор с переключением камер прямо кнопками на экране
+# Зеркало со смещением камеры от плоскости (dx=вправо, dy=вверх, dz=вперёд из стены на 0.15 блока)
+command /mirror_offset:
+	create world screen "recessed_mirror" at targeted block facing player size 2x2.4 mirror offset 0 0 0.15 fov 75 fps 20 cam_res 256x320
+
+# Зеркало с явной мировой точкой камеры (удобно для особых рам, витражей и портальных зеркал)
+command /mirror_custom_cam:
+	set {_cam} to location of player
+	create world screen "portal_mirror" in front of player distance 2.5 facing player size 2.2x2.6 mirror camera at {_cam} fov 70 fps 20 cam_res 256x320
+
+# 2. Интерактивный CCTV-монитор с переключением камер и зеркала прямо кнопками на экране
 command /cctv_monitor:
 	set {cctv_cam::1} to location of player
 	create world screen "security_tv" in front of player distance 2.2 facing player size 3x2 resolution 360x240 camera at 0 72 0 yaw 45 pitch 20 fov 75 fps 15 cam_res 320x200 filter crt label "&fCAM-01 · КОРИДОР":
@@ -7705,7 +7722,7 @@ on world screen click "security_tv":
 	else if "%element%" is "btn_c2":
 		set camera of world screen "security_tv" to 20 70 -15 looking at self fov 70 filter nightvision label "&aCAM-02 · СЛЕЖЕНИЕ"
 	else if "%element%" is "btn_mir":
-		set mirror of world screen "security_tv" fov 75 fps 20 filter none label "&bЗЕРКАЛО"
+		set mirror of world screen "security_tv" offset 0 0 0.1 fov 75 fps 20 filter none label "&bЗЕРКАЛО"
 	else if "%element%" is "btn_off":
 		remove world screen "security_tv"
 
@@ -7717,12 +7734,21 @@ command /security_desk:
 		camera "cam1" from 10 70 20 yaw 0 pitch 20 fov 75 fps 12 res 224x124 filter crt label "CAM-01 ВХОД" at top_left 12 28 size 224x124 layer 1
 		camera "cam2" from -15 70 20 looking at npc "guard" fov 70 fps 12 res 224x124 filter nightvision label "CAM-02 ОХРАНА" at top_left 244 28 size 224x124 layer 1
 		camera "cam3" from 0 76 -25 yaw 180 pitch 30 fov 80 fps 10 res 224x124 filter thermal label "CAM-03 СКЛАД" at top_left 12 162 size 224x124 layer 1
-		mirror "self_cam" fov 75 fps 15 res 224x124 label "ЗЕРКАЛО" at top_left 244 162 size 224x124 layer 1`,
-      en: `# 1. Standalone live wall mirror (one line!)
+		mirror "self_cam" offset 0 0 0.1 fov 75 fps 15 res 224x124 label "ЗЕРКАЛО" at top_left 244 162 size 224x124 layer 1`,
+      en: `# 1. Standalone live wall mirror (exact planar reflection + optional camera offset or custom camera position!)
 command /mirror_here:
 	create world screen "wall_mirror" in front of player distance 2.0 facing player size 2x2.6 mirror fov 75 fps 20 cam_res 256x320
 
-# 2. Interactive CCTV monitor with live channel switching via on-screen buttons
+# Mirror with a local camera offset (dx=right, dy=up, dz=forward out of the wall by 0.15 blocks)
+command /mirror_offset:
+	create world screen "recessed_mirror" at targeted block facing player size 2x2.4 mirror offset 0 0 0.15 fov 75 fps 20 cam_res 256x320
+
+# Mirror with an explicit world camera position (handy for recessed frames or portal-style mirrors)
+command /mirror_custom_cam:
+	set {_cam} to location of player
+	create world screen "portal_mirror" in front of player distance 2.5 facing player size 2.2x2.6 mirror camera at {_cam} fov 70 fps 20 cam_res 256x320
+
+# 2. Interactive CCTV monitor with live channel & mirror switching via on-screen buttons
 command /cctv_monitor:
 	set {cctv_cam::1} to location of player
 	create world screen "security_tv" in front of player distance 2.2 facing player size 3x2 resolution 360x240 camera at 0 72 0 yaw 45 pitch 20 fov 75 fps 15 cam_res 320x200 filter crt label "&fCAM-01 · HALLWAY":
@@ -7737,7 +7763,7 @@ on world screen click "security_tv":
 	else if "%element%" is "btn_c2":
 		set camera of world screen "security_tv" to 20 70 -15 looking at self fov 70 filter nightvision label "&aCAM-02 · TRACKING"
 	else if "%element%" is "btn_mir":
-		set mirror of world screen "security_tv" fov 75 fps 20 filter none label "&bMIRROR"
+		set mirror of world screen "security_tv" offset 0 0 0.1 fov 75 fps 20 filter none label "&bMIRROR"
 	else if "%element%" is "btn_off":
 		remove world screen "security_tv"
 
@@ -7749,7 +7775,7 @@ command /security_desk:
 		camera "cam1" from 10 70 20 yaw 0 pitch 20 fov 75 fps 12 res 224x124 filter crt label "CAM-01 GATE" at top_left 12 28 size 224x124 layer 1
 		camera "cam2" from -15 70 20 looking at npc "guard" fov 70 fps 12 res 224x124 filter nightvision label "CAM-02 GUARD" at top_left 244 28 size 224x124 layer 1
 		camera "cam3" from 0 76 -25 yaw 180 pitch 30 fov 80 fps 10 res 224x124 filter thermal label "CAM-03 STORAGE" at top_left 12 162 size 224x124 layer 1
-		mirror "self_cam" fov 75 fps 15 res 224x124 label "MIRROR" at top_left 244 162 size 224x124 layer 1`
+		mirror "self_cam" offset 0 0 0.1 fov 75 fps 15 res 224x124 label "MIRROR" at top_left 244 162 size 224x124 layer 1`
     },
     since: "1.5.6", related: ["screen-world-3d", "event-world-screen-click", "eff-camera-cutscene", "eff-npc"]
   },
@@ -9869,6 +9895,108 @@ command /upgrade_armor:
 		send "&aNew armor range: &f%attribute_min \"armor\" of player%..%attribute_max \"armor\" of player% &7(now %attribute \"armor\" of player%)"`
     },
     since: "1.4.7", related: ["hud-bar", "studio-universal-editor"]
+  },
+  {
+    id: "struct-define-keybind", category: "structures",
+    name: {
+      ru: "Свои настройки управления и живое чтение биндов клавиш/мыши (define keybind)",
+      en: "Custom Controls Keybinds & Live Key/Mouse Bind Queries (define keybind)"
+    },
+    syntax: [
+      "define keybind \"<id>\":\n\tname: \"<display name>\"\n\tcategory: \"<category>\"\n\tdefault: <key | mouse_left|mouse_right|mouse_middle|mouse_4..8 | key.keyboard.* | none>\n\tin_gui: false | true",
+      "on keybind [press] \"<id>\" [in screen \"<name>\"]:",
+      "on keybind release \"<id>\" [in screen \"<name>\"]:",
+      "on keybind hold \"<id>\" [in screen \"<name>\"]:",
+      "%keybind:<id>%   |   %keybind_short:<id>%   |   %keybind_code:<id>%   |   %key:<id>%",
+      "keybind \"<id>\" [of <player>]   |   short keybind \"<id>\" [of <player>]   |   keybind code \"<id>\" [of <player>]",
+      "all keybinds [of <player>]",
+      "keybind \"<id>\" is [not] pressed [by <player>]   |   <player> is [not] pressing keybind \"<id>\""
+    ],
+    desc: {
+      ru: "Позволяет добавлять собственные пункты управления прямо в ванильное меню **«Настройки → Управление → Назначение клавиш»** без перезапуска игры, а также **в реальном времени узнавать, на какую клавишу или кнопку мыши у игрока назначен ЛЮБОЙ бинд** (ванильный, любого стороннего мода или кастомный `define keybind`)!\n• **Свои привязки в ванильных Настройках (`define keybind`):**\n  - `name` — отображаемое название в списке «Назначение клавиш» (поддерживает кириллицу и UTF-8);\n  - `category` — заголовок категории в «Управлении» (по умолчанию `ScriptCraft`);\n  - `default` — кнопка по умолчанию: любая клавиша клавиатуры (`f`, `r`, `space`, `lalt`, `tab`, `f1`..`f12`), кнопка мыши (`mouse_left`/`lmb`, `mouse_right`/`rmb`, `mouse_middle`/`mmb`, `mouse_4`/`m4`..`mouse_8`), системный код (`key.keyboard.v`, `key.mouse.4`) или `none`;\n  - `in_gui: true|false` — срабатывать ли при открытом GUI-экране (по умолчанию `false`).\n  - Переназначения игрока (включая мышь и модификаторы `Shift`/`Ctrl`/`Alt`) автоматически сохраняются в `config/scriptcraft-keybinds.properties` и мгновенно обновляются при `/sc reload`.\n• **События и условие:** `on keybind \"<id>\":`, `on keybind release \"<id>\":`, `on keybind hold \"<id>\":` (срабатывают независимо от того, на какую клавишу или кнопку мыши игрок перебиндил действие!). Доступные плейсхолдеры: `%keybind%`, `%key%`, `%key_short%`, `%key_code%`, `%screen%`. Условие `player is pressing keybind \"<id>\"` / `keybind \"<id>\" is pressed` проверяет удержание.\n• **Мгновенное чтение ЛЮБОГО бинда в HUD, GUI, 3D-экранах и вейпоинтах (0 мс на клиенте!):**\n  - `%keybind:<id>%` (алиас `%key:<id>%`) — локализованное имя текущей кнопки игрока (например `E`, `Правая кнопка`, `Button 4`, `Space`, `ALT + F`);\n  - `%keybind_short:<id>%` — компактный бейдж для HUD (`LMB`, `RMB`, `MMB`, `M4`, `M5`, `LShift`, `LCtrl`, `LAlt`, `Space`, `Tab`, `F`, `-`);\n  - `%keybind_code:<id>%` — системный код Minecraft (`key.keyboard.f`, `key.mouse.right`, `key.mouse.4`).\n  - Вычисляется напрямую из `mc.options.keyMappings` каждый кадр — как только игрок сменил кнопку в Настройках, все HUD, GUI и 3D-экраны обновляются мгновенно!\n  - Работает с **любыми ID**: ванильными (`key.inventory`, `key.use`, `key.attack`, `key.sprint`, `key.sneak`, `key.swapOffhand`, `key.hotbar.1` или коротко `inventory`, `use`), **любого установленного мода** (`key.push_to_talk`, `key.voice_chat`, `key.jei.showRecipe` и т.д.) и вашими `define keybind` (`flashlight` или `key.scriptcraft.flashlight`).\n• **Серверные выражения и поиск ID модовых клавиш:** `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player` и `all keybinds of player` автоматически синхронизируются с клиента при входе и каждом изменении в «Управлении» — через `loop all keybinds of player:` можно легко вывести точные ID клавиш любого установленного мода.",
+      en: "Adds custom control entries directly inside Minecraft's vanilla **Options → Controls → Key Binds** screen without restarting, and lets you **query ANY bound key or mouse button in real time by ID** — vanilla, any third-party mod, or custom `define keybind`!\n• **Custom Controls Entries (`define keybind`):**\n  - `name` — display label shown in Key Binds;\n  - `category` — section header in Key Binds (default `ScriptCraft`);\n  - `default` — default keyboard key (`f`, `r`, `space`, `lalt`, `tab`, `f1`..`f12`), mouse button (`mouse_left`/`lmb`, `mouse_right`/`rmb`, `mouse_middle`/`mmb`, `mouse_4`/`m4`..`mouse_8`), raw key code (`key.keyboard.v`, `key.mouse.4`), or `none`;\n  - `in_gui: true|false` — whether the bind fires while a GUI screen is open (default `false`).\n  - Player rebinds (including mouse buttons and Forge `Shift`/`Ctrl`/`Alt` modifiers) persist automatically in `config/scriptcraft-keybinds.properties` and hot-reload on `/sc reload`.\n• **Events & Condition:** `on keybind \"<id>\":`, `on keybind release \"<id>\":`, `on keybind hold \"<id>\":` fire no matter which key or mouse button the player rebounds the control to. Placeholders: `%keybind%`, `%key%`, `%key_short%`, `%key_code%`, `%screen%`. Check held state with `player is pressing keybind \"<id>\"` or `keybind \"<id>\" is pressed`.\n• **Zero-Latency Real-Time Queries in HUD, GUI, 3D Screens & Waypoints:**\n  - `%keybind:<id>%` (alias `%key:<id>%`) — localized display name of the bound key or mouse button (e.g. `E`, `Right Button`, `Button 4`, `Space`, `ALT + F`);\n  - `%keybind_short:<id>%` — compact HUD badge (`LMB`, `RMB`, `MMB`, `M4`, `M5`, `LShift`, `LCtrl`, `LAlt`, `Space`, `Tab`, `F`, `-`);\n  - `%keybind_code:<id>%` — raw Minecraft key code (`key.keyboard.f`, `key.mouse.right`, `key.mouse.4`).\n  - Evaluated straight from `mc.options.keyMappings` every render frame — the instant a player rebinds a key in Controls, every HUD, GUI, and 3D screen updates immediately!\n  - Works with **any ID**: vanilla (`key.inventory`, `key.use`, `key.attack`, `key.sprint`, `key.sneak`, `key.swapOffhand`, `key.hotbar.1`, or short `inventory`, `use`), **any installed mod** (`key.push_to_talk`, `key.voice_chat`, `key.jei.showRecipe`, etc.), and your own `define keybind` entries (`flashlight` or `key.scriptcraft.flashlight`).\n• **Server Expressions & Mod Keybind Discovery:** `keybind \"<id>\" of player`, `short keybind \"<id>\" of player`, `keybind code \"<id>\" of player`, and `all keybinds of player` stay live-synced from the client on join and on every Controls edit — run `loop all keybinds of player:` to inspect exact keybind IDs from any installed mod."
+    },
+    example: {
+      ru: `# 1. Регистрируем свои элементы управления в ванильных Настройках -> Управление
+define keybind "flashlight":
+	name: "Включить фонарик"
+	category: "Мой RP-сервер"
+	default: f
+
+define keybind "radio_ptt":
+	name: "Рация (удержание)"
+	category: "Мой RP-сервер"
+	default: mouse_4
+
+# 2. Обрабатываем нажатие и удержание — работает даже если игрок перебиндил на другую клавишу или мышь!
+on keybind "flashlight":
+	send actionbar "&eФонарик переключён &7([%key_short%])" to player
+
+on keybind "radio_ptt":
+	send actionbar "&a● Рация активна &7(%key%)" to player
+
+on keybind release "radio_ptt":
+	send actionbar "&7○ Рация выключена" to player
+
+# 3. Живой HUD с мгновенным обновлением клавиш (кастомных, ванильных и сторонних модов!)
+on join:
+	create hud "controls_hint" for player:
+		box at -10 -10 anchor bottom_right size 175x64 color #CC0F172A border #FF38BDF8 radius 6 design nanovg layer 0
+		text "&e[%keybind_short:flashlight%] &fФонарик" at -18 -56 anchor bottom_right align right shadow layer 1
+		text "&a[%keybind_short:radio_ptt%] &fРация" at -18 -42 anchor bottom_right align right shadow layer 1
+		text "&b[%keybind_short:key.inventory%] &fИнвентарь  &7| &d[%keybind_short:key.use%] &fДействие" at -18 -28 anchor bottom_right align right shadow layer 1
+		text "&6[%keybind_short:key.push_to_talk%] &fГолосовой чат (мод)" at -18 -14 anchor bottom_right align right shadow layer 1
+
+# 4. Поиск ID всех привязок клиента (включая любые установленные моды!)
+command /mykeys [text]:
+	trigger:
+		set {_q} to "%arg-1%"
+		send "&bНайденные ID привязок:" to player
+		loop all keybinds of player:
+			if {_q} is "" or loop-value contains {_q}:
+				set {_k} to short keybind loop-value of player
+				send "&7- &f%loop-value% &8-> &e[%{_k}%]" to player`,
+      en: `# 1. Register custom controls inside vanilla Options -> Controls -> Key Binds
+define keybind "flashlight":
+	name: "Toggle Flashlight"
+	category: "My RP Server"
+	default: f
+
+define keybind "radio_ptt":
+	name: "Radio Push-to-Talk"
+	category: "My RP Server"
+	default: mouse_4
+
+# 2. Handle press & release regardless of which key or mouse button the player bound it to
+on keybind "flashlight":
+	send actionbar "&eFlashlight toggled &7([%key_short%])" to player
+
+on keybind "radio_ptt":
+	send actionbar "&a● Radio transmitting &7(%key%)" to player
+
+on keybind release "radio_ptt":
+	send actionbar "&7○ Radio off" to player
+
+# 3. Real-time HUD showing custom, vanilla, and third-party mod keybinds (updates instantly on rebind!)
+on join:
+	create hud "controls_hint" for player:
+		box at -10 -10 anchor bottom_right size 175x64 color #CC0F172A border #FF38BDF8 radius 6 design nanovg layer 0
+		text "&e[%keybind_short:flashlight%] &fFlashlight" at -18 -56 anchor bottom_right align right shadow layer 1
+		text "&a[%keybind_short:radio_ptt%] &fRadio" at -18 -42 anchor bottom_right align right shadow layer 1
+		text "&b[%keybind_short:key.inventory%] &fInventory  &7| &d[%keybind_short:key.use%] &fUse" at -18 -28 anchor bottom_right align right shadow layer 1
+		text "&6[%keybind_short:key.push_to_talk%] &fVoice Chat (mod)" at -18 -14 anchor bottom_right align right shadow layer 1
+
+# 4. Discover exact keybind IDs from vanilla and any installed mod on the client
+command /mykeys [text]:
+	trigger:
+		set {_q} to "%arg-1%"
+		send "&bMatching keybind IDs:" to player
+		loop all keybinds of player:
+			if {_q} is "" or loop-value contains {_q}:
+				set {_k} to short keybind loop-value of player
+				send "&7- &f%loop-value% &8-> &e[%{_k}%]" to player`
+    },
+    since: "1.5.8", related: ["event-key", "hud-dynamic", "eff-open-screen", "vanilla-ui-replace"]
   },
   {
     id: "struct-define-particle", category: "structures",

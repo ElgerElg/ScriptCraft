@@ -105,6 +105,11 @@ public final class SimpleProgram implements ScriptProgram {
     }
 
     @Override
+    public Map<String, com.scriptcraft.script.parser.KeybindDefinition> keybinds() {
+        return parsed.keybinds();
+    }
+
+    @Override
     public Set<String> commandNames() {
         return parsed.commands().keySet();
     }
@@ -167,6 +172,25 @@ public final class SimpleProgram implements ScriptProgram {
                     yield false;
                 }
                 if (wantScreen == null) {
+                    yield true;
+                }
+                boolean hasScreen = screen != null && !screen.isEmpty() && !screen.equals("none");
+                if (wantScreen.equals("*")) {
+                    yield hasScreen;
+                }
+                yield hasScreen && wantScreen.equalsIgnoreCase(screen);
+            }
+            case KEYBIND_PRESS, KEYBIND_RELEASE, KEYBIND_HOLD -> {
+                String kb = ctx.placeholder("keybind");
+                String screen = ctx.placeholderOrNull("screen");
+                int at = handlerFilter.indexOf('@');
+                String wantKb = (at >= 0 ? handlerFilter.substring(0, at) : handlerFilter).strip();
+                String wantScreen = at >= 0 ? handlerFilter.substring(at + 1).strip() : null;
+                boolean kbOk = wantKb.equals("any") || wantKb.equals("*") || wantKb.equalsIgnoreCase(kb);
+                if (!kbOk) {
+                    yield false;
+                }
+                if (wantScreen == null || wantScreen.isEmpty()) {
                     yield true;
                 }
                 boolean hasScreen = screen != null && !screen.isEmpty() && !screen.equals("none");

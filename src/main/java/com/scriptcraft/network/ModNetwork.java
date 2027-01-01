@@ -52,7 +52,8 @@ public final class ModNetwork {
     // 44: v1.5.7 (CameraPathPacket third-person follow/orbit, live camera rotation update & F5 perspective lock; CameraEffectPacket PERSPECTIVE).
     // 45: v1.5.8 (BodyRotationPacket + ResourceManifestPacket priority + StudioExplorerPacket SET_RESOURCE_PRIORITY & resourcePriorities).
     // 46: v1.5.8 (CameraPathPacket freezeHitbox option).
-    private static final String PROTOCOL_VERSION = "46";
+    // 47: v1.5.8 (KeybindDefsPacket + ClientKeybindSyncPacket + InputPacket KEYBIND_PRESS/RELEASE/HOLD).
+    private static final String PROTOCOL_VERSION = "47";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -401,6 +402,16 @@ public final class ModNetwork {
                 .encoder(BodyRotationPacket::encode)
                 .decoder(BodyRotationPacket::decode)
                 .consumerMainThread(BodyRotationPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(KeybindDefsPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(KeybindDefsPacket::encode)
+                .decoder(KeybindDefsPacket::decode)
+                .consumerMainThread(KeybindDefsPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ClientKeybindSyncPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ClientKeybindSyncPacket::encode)
+                .decoder(ClientKeybindSyncPacket::decode)
+                .consumerMainThread(ClientKeybindSyncPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

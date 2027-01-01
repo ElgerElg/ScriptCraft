@@ -141,6 +141,7 @@ public final class ServerEvents {
             com.scriptcraft.world.DynamicWorldManager.onLogin(player);
             com.scriptcraft.world.RegionManager.onLogin(player);
             com.scriptcraft.world.MovingStructureManager.onLogin(player);
+            com.scriptcraft.script.runtime.KeybindManager.onLogin(player);
             // HUD, созданный до выхода игрока, отправляется заново (клиент при отключении его стёр).
             // Если скрипт "on join" создаст тот же HUD ещё раз, повторной отправки не будет — сервер сравнит.
             com.scriptcraft.script.runtime.ScriptAttributes.syncEntityAttributes(player);
@@ -182,6 +183,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.AnimationStateTracker.onPlayerQuit(player.getUUID());
             com.scriptcraft.script.runtime.PlayerAnimHitboxManager.onServerQuit(player.getUUID());
             com.scriptcraft.script.runtime.ScriptAttributes.onPlayerQuit(player.getUUID());
+            com.scriptcraft.script.runtime.KeybindManager.onQuit(player.getUUID());
             com.scriptcraft.world.RegionManager.onQuit(player);
             ScoreboardManager.onQuit(player);
             SNEAK_STATE.remove(player.getUUID());
@@ -279,6 +281,7 @@ public final class ServerEvents {
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.world.RegionManager.onServerStopped();
         com.scriptcraft.world.MovingStructureManager.onServerStopped();
+        com.scriptcraft.script.runtime.KeybindManager.onServerStopped();
         com.scriptcraft.world.RemoteCameraManager.onServerStopped();
         com.scriptcraft.world.LootTableManager.clear();
         com.scriptcraft.script.runtime.SpotlightManager.reset();

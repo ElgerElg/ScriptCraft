@@ -1957,6 +1957,13 @@ public final class ElementRenderer {
                 continue;
             }
             String rawKey = text.substring(p + 1, end).strip();
+            // Мгновенные клиентские привязки клавиш/мыши (%keybind:id%, %keybind_short:id%, %keybind_code:id%, %key:id%)
+            String keybindVal = ClientKeybinds.tryResolvePlaceholder(rawKey);
+            if (keybindVal != null) {
+                sb.append(keybindVal);
+                i = end + 1;
+                continue;
+            }
             boolean validKey = !rawKey.isEmpty();
             StringBuilder normKey = new StringBuilder(rawKey.length());
             for (int k = 0; k < rawKey.length(); k++) {

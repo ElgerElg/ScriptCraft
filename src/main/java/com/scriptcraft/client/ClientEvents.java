@@ -112,6 +112,7 @@ public final class ClientEvents {
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END) {
             Minecraft mc = Minecraft.getInstance();
             ClientInput.tickHeld(mc);
+            ClientKeybinds.clientTick(mc);
             ClientResources.clientTick(mc);
             ClientMovingStructures.tickClientEnd(mc);
             ClientColoredLights.clientTick(mc);
@@ -304,6 +305,7 @@ public final class ClientEvents {
         ClientToasts.clear();
         StudioSession.reset();
         ClientInput.reset();
+        ClientKeybinds.onLoggingOut();
         ClientMenus.reset();
         tabListDown = false;
         SEAT_SMOOTH_YAW.clear();

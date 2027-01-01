@@ -971,6 +971,29 @@ public interface Expression {
         }
     }
 
+    /**
+     * Живой запрос привязки клавиши / кнопки мыши игрока (ванильной, модовой или define keybind):
+     * mode: "display" (keybind "id"), "short" (short keybind "id"), "code" (keybind code "id"), "all" (all keybinds).
+     */
+    record KeybindQuery(String mode, @Nullable Expression idExpr, Target target) implements Expression {
+        @Override
+        public Object evaluate(ExecutionContext ctx) {
+            ServerPlayer sp = target == null ? ctx.player() : target.first(ctx);
+            if ("all".equals(mode)) {
+                return KeybindManager.allIds(sp);
+            }
+            String id = idExpr == null ? "" : toText(idExpr.evaluate(ctx)).strip();
+            if (id.isEmpty() || "<none>".equals(id)) {
+                return "code".equals(mode) ? "" : "-";
+            }
+            return switch (mode) {
+                case "short" -> KeybindManager.shortName(sp, id);
+                case "code" -> KeybindManager.code(sp, id);
+                default -> KeybindManager.display(sp, id);
+            };
+        }
+    }
+
     /** Арифметика: +, -, *, /, %, ^. Поддерживает также смещение локации на vector(...) и сложение векторов. */
     record MathBinary(Expression left, String op, Expression right) implements Expression {
         @Override
