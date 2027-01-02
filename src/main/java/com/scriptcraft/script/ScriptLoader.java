@@ -177,6 +177,7 @@ public final class ScriptLoader {
         program.replayHud(f -> true, server);
         InputSync.sync(server);
         com.scriptcraft.hud.LookManager.refreshFromScripts(server);
+        com.scriptcraft.world.ChunkRelighter.relightLoadedScriptChunks(server);
         int errors = lastErrors.size();
         Feedback.ok(source, "reload.all", SOURCES.size(), program.commandNames().size(), errors);
         sendErrors(source);
@@ -215,6 +216,7 @@ public final class ScriptLoader {
         fireScriptEvent(ScriptEvent.LOAD, name::equals, source.getServer());
         program.replayHud(name::equals, source.getServer());
         InputSync.sync(source.getServer());
+        com.scriptcraft.world.ChunkRelighter.relightLoadedScriptChunks(source.getServer());
         Feedback.ok(source, "reload.one", name, lastErrors.size());
         sendErrors(source);
         return 1;

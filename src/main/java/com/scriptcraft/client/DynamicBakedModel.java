@@ -66,8 +66,6 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     private static final double FACE_EPS = 1.0E-4D;
     private static final float BOUNDARY_SNAP_EPS = 0.0005f;
     private static final int CACHE_LIMIT = 2048;
-    private static final Map<String, Boolean> FLAT_SHADE_MODEL_CACHE = new ConcurrentHashMap<>();
-    private static volatile int lastFlatCacheGen = -1;
 
     private record CacheKey(
             BlockState state,
@@ -894,47 +892,6 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         };
     }
 
-    /**
-     * Отключает агрессивное по-вершинное самозатенение (Ambient Occlusion) для плотных многослойных
-     * JSON-моделей со скошенными/повёрнутыми элементами (например плавные угловые клинья из 16+ рёбер),
-     * чтобы ступеньки модели не покрывались тёмными полосами в углах комнат, сохраняя при этом нормальное
-     * направленное освещение стен и потолка.
-     */
-    private static boolean shouldDisableAo(@Nullable BlockState state) {
-        if (state == null || !(state.getBlock() instanceof ScriptBlock sb)) {
-            return false;
-        }
-        int gen = ScriptBlock.cacheGeneration();
-        if (lastFlatCacheGen != gen) {
-            FLAT_SHADE_MODEL_CACHE.clear();
-            lastFlatCacheGen = gen;
-        }
-        BlockDefinition def = sb.fastDefinition();
-        if (def == null || def.isGeo() || def.customModel().isEmpty()
-                || !BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
-            return false;
-        }
-        return FLAT_SHADE_MODEL_CACHE.computeIfAbsent(def.customModel(), ref -> {
-            JsonArray elements = JsonModelHitboxExtractor.resolveElements(ref, 0);
-            if (elements == null || elements.size() < 16) {
-                return false;
-            }
-            for (JsonElement el : elements) {
-                if (el.isJsonObject()) {
-                    JsonObject obj = el.getAsJsonObject();
-                    if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
-                        JsonObject rot = obj.getAsJsonObject("rotation");
-                        float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
-                        if (Math.abs(angle) > 1e-4f) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        });
-    }
-
     @Override
     public boolean useAmbientOcclusion() {
         return base.useAmbientOcclusion();
@@ -942,12 +899,12 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
     @Override
     public boolean useAmbientOcclusion(BlockState state) {
-        return base.useAmbientOcclusion(state) && !shouldDisableAo(state);
+        return base.useAmbientOcclusion(state);
     }
 
     @Override
     public boolean useAmbientOcclusion(BlockState state, RenderType renderType) {
-        return base.useAmbientOcclusion(state, renderType) && !shouldDisableAo(state);
+        return base.useAmbientOcclusion(state, renderType);
     }
 
     @Override

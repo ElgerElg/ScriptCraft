@@ -281,6 +281,7 @@ public final class ServerEvents {
         com.scriptcraft.script.runtime.VehicleManager.onServerStopped();
         com.scriptcraft.world.DynamicRecipeManager.onServerStopped();
         com.scriptcraft.world.RegionManager.onServerStopped();
+        com.scriptcraft.world.ChunkRelighter.clear();
         com.scriptcraft.world.MovingStructureManager.onServerStopped();
         com.scriptcraft.script.runtime.KeybindManager.onServerStopped();
         com.scriptcraft.script.runtime.EntityVisibilityManager.onServerStopped();
@@ -351,6 +352,7 @@ public final class ServerEvents {
             com.scriptcraft.script.runtime.VehicleManager.tickCleanup(event.getServer());
             com.scriptcraft.script.runtime.AnimationStateTracker.tick(event.getServer());
             com.scriptcraft.world.RegionManager.tick(event.getServer());
+            com.scriptcraft.world.ChunkRelighter.tick(event.getServer());
             com.scriptcraft.world.MovingStructureManager.tick(event.getServer());
             com.scriptcraft.world.RemoteCameraManager.tick(event.getServer());
             com.scriptcraft.script.runtime.SpotlightManager.tick(event.getServer());

@@ -904,6 +904,7 @@ public final class ClientResources {
 
         if (postReloadWorldRefreshPending && !reloadOverlayActive && mc.getOverlay() == null) {
             postReloadWorldRefreshPending = false;
+            com.scriptcraft.registry.ScriptBlock.invalidateAllCaches();
             ClientBindings.ensureCustomTabSearchTrees();
             if (mc.level != null && mc.levelRenderer != null) {
                 mc.levelRenderer.allChanged();
