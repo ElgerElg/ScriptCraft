@@ -67,7 +67,7 @@
   }
   function overview(){
     return `<section class="hero">
-      <div class="hero-art"></div>
+      <div class="hero-art" aria-hidden="true"><img src="assets/coding.png" alt="" width="1942" height="809" fetchpriority="high"></div>
       <div class="hero-copy">
         <div class="platform">${icon('box',16)} Minecraft Forge 1.20.1</div>
         <h1>${t('Справочник синтаксиса','Syntax reference')}</h1>
@@ -90,7 +90,7 @@
       ${recent.length?`<div class="section-title"><h2>${t('Недавно открытые','Recently viewed')}</h2><button class="subtle" data-clear>${t('Очистить','Clear')}</button></div>${rows(recent.slice(0,4).map(id=>byId.get(id)))}`:''}
       <div class="section-title"><h2>${t('Что нового','What’s new')} <span class="release-num">v${version}</span></h2><a class="subtle" href="index.html?new=${version}">${t('Все изменения','All changes')} ${icon('arrow-right',16)}</a></div>
       ${rows(entries.filter(e=>updated(e)).slice(0,3))}
-      <footer class="docs-footer">ScriptCraft Docs · v${version}<a href="https://github.com/ElgerElg/ScriptCraft">GitHub ${icon('external',14)}</a></footer>`;
+      <footer class="docs-footer">ScriptCraft Docs · v${version}<a href="https://www.curseforge.com/minecraft/mc-mods/script-craft" target="_blank" rel="noopener">CurseForge ${icon('external',14)}</a></footer>`;
   }
   const bookmark=id=>`<button type="button" class="icon-btn bookmark" data-bookmark="${id}" aria-pressed="${saved.has(id)}" title="${saved.has(id)?t('Убрать из избранного','Remove bookmark'):t('В избранное','Bookmark')}">${icon('bookmark',17)}</button>`;
   function releaseText(note,id){
@@ -197,7 +197,6 @@
     }
     sidebar();
     container.innerHTML=mode==='home'?overview():current?article(current):listing();
-    if(mode==='home')container.querySelector('.hero-art').append(SC.landscape);
     document.title=(current?tr(current.name):container.querySelector('h1').firstChild.textContent.trim())+' · ScriptCraft Docs v'+version;
     SC.closeNav();
     if(reset){

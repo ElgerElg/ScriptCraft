@@ -4297,8 +4297,8 @@ show vanilla all for player`,
       "/script ..."
     ],
     desc: {
-      ru: "Справка. `/scriptcraft`, `/sc` и `/script` — полные синонимы. Все команды мода требуют уровень оператора 2.",
-      en: "Help. `/scriptcraft`, `/sc` and `/script` are full aliases. All mod commands need operator level 2."
+      ru: "Открывает справку по командам мода. Используйте `/sc` или `/scriptcraft`. Псевдоним `/script` доступен, если его не занял другой мод. Для команд мода нужен уровень оператора 2.",
+      en: "Show mod command help. Use `/sc` or `/scriptcraft`. The `/script` alias is available unless another mod has claimed it. Mod commands require operator level 2."
     },
     example: `/sc
 /sc help
@@ -4387,13 +4387,25 @@ show vanilla all for player`,
     name: { ru: "/sc give", en: "/sc give" },
     syntax: ["/sc give <players> <id> [amount]"],
     desc: {
-      ru: "Выдать блок или предмет по id скрипта (`mypack:crystal_block`, короткий `energy_core`) или любой обычный предмет. В отличие от ванильной `/give` (она с 0.1.8 тоже принимает `mypack:crystal_block`), понимает короткий id и подсказывает id скриптов при наборе. Полный инвентарь — предмет падает рядом.",
-      en: "Give a block or item by its script id (`mypack:crystal_block`, short `energy_core`) or any regular item. Unlike vanilla `/give` (which also accepts `mypack:crystal_block` since 0.1.8), it understands short ids and suggests script ids while typing. Full inventory — the item drops nearby."
+      ru: "Выдать блок или предмет по id скрипта (`mypack:crystal_block`, короткий `energy_core`) или любой обычный предмет. В отличие от ванильной `/give` (она с 0.1.8 тоже принимает `mypack:crystal_block`), понимает короткий id и подсказывает id скриптов при наборе. Количество от 1 до 2304, по умолчанию 1. Если инвентарь полон, предмет падает рядом.",
+      en: "Give a block or item by its script id (`mypack:crystal_block`, short `energy_core`) or any regular item. Unlike vanilla `/give` (which also accepts `mypack:crystal_block` since 0.1.8), it understands short ids and suggests script ids while typing. The amount ranges from 1 to 2304 and defaults to 1. If the inventory is full, the item drops nearby."
     },
     example: `# Выдать свой блок или предмет по полному или короткому id
 /sc give @s mypack:crystal_block 4
 /sc give @a plasma_pickaxe 1`,
     since: "0.1.7", related: ["cmd-ids","struct-define-block"]
+  },
+  {
+    id: "cmd-summon", category: "commands",
+    name: { ru: "/sc summon и /sc spawn", en: "/sc summon and /sc spawn" },
+    syntax: ["/sc summon <id> [x y z]", "/sc spawn <id> [x y z]"],
+    desc: {
+      ru: "Призывает 3D-моба из загруженного `define entity`. Обе команды требуют уровень оператора 2. Нажмите Tab, чтобы выбрать ID. Если имена совпадают в нескольких наборах, указывайте полный ID с пространством имён. Без координат моб появится в точке выполнения команды. Относительные координаты `~ ~ ~3` смещают его на три блока по оси Z. Для примера загрузите скрипт с сущностью `gecko:cyber_guardian`.",
+      en: "Summon a 3D mob from a loaded `define entity`. Both commands require operator level 2. Press Tab to choose an ID. Use a namespaced ID when multiple packs share a name. The mob appears at the command source unless you provide coordinates. Relative coordinates `~ ~ ~3` move it three blocks along the Z axis. Load a script defining `gecko:cyber_guardian` to try the example."
+    },
+    example: `/sc summon gecko:cyber_guardian ~ ~ ~3
+/sc spawn gecko:cyber_guardian`,
+    since: "0.9.9", related: ["define-entity","eff-geo-entity","cmd-help"]
   },
   {
     id: "cmd-relight", category: "commands",
@@ -4420,10 +4432,10 @@ show vanilla all for player`,
   {
     id: "cmd-effect-commands", category: "commands",
     name: { ru: "Эффект-команды в чате ?...", en: "Chat effect commands ?..." },
-    syntax: ["?<script line>"],
+    syntax: ["?<script line>", "?= <expression>"],
     desc: {
-      ru: "Сообщение в чате, начинающееся с токена (по умолчанию `?`), выполняется как одна строка скрипта от имени написавшего. На новом сервере включено. Если в конфиге уже стоит `enableEffectCommands = false`, `?` молчит, пока это не сменить и не сделать `/sc reload config`. На гибриде чат читается и через Bukkit. Право `scriptcraft.effectcommands` проверяет LuckPerms (мод или плагин) и Forge. Блоки (`if`, `loop`, `open screen`) не поддерживаются; пустая цель — сообщение «Нет целей».",
-      en: "A chat message starting with the token (`?` by default) runs as one script line on behalf of the sender. On a new server it is on. If the config already has `enableEffectCommands = false`, `?` stays quiet until that is changed and `/sc reload config` is run. On a hybrid, chat is also read through Bukkit. The node `scriptcraft.effectcommands` is checked in LuckPerms (mod or plugin) and Forge. Blocks (`if`, `loop`, `open screen`) are not supported; an empty target replies “No targets”."
+      ru: "Сообщение в чате, начинающееся с токена (по умолчанию `?`), выполняется как одна строка скрипта от имени написавшего. Запись `?= health of player` выполняет `send health of player`. На новом сервере включено. Если в конфиге уже стоит `enableEffectCommands = false`, `?` молчит, пока это не сменить и не сделать `/sc reload config`. На гибриде чат читается и через Bukkit. Право `scriptcraft.effectcommands` проверяет LuckPerms (мод или плагин) и Forge. Блоки (`if`, `loop`, `open screen`) не поддерживаются; пустая цель — сообщение «Нет целей».",
+      en: "A chat message starting with the token (`?` by default) runs as one script line on behalf of the sender. Use `?= health of player` as shorthand for `send health of player`. It is enabled on new servers. If the config already has `enableEffectCommands = false`, `?` stays quiet until that is changed and `/sc reload config` is run. On a hybrid, chat is also read through Bukkit. The node `scriptcraft.effectcommands` is checked in LuckPerms (mod or plugin) and Forge. Blocks (`if`, `loop`, `open screen`) are not supported; an empty target replies “No targets”."
     },
     example: `# Быстрое выполнение одной строки скрипта прямо из чата
 ?heal player
@@ -4622,10 +4634,10 @@ show vanilla all for player`,
   {
     id: "cfg-studioLiveEdit", category: "config",
     name: { ru: "studio.liveEdit", en: "studio.liveEdit" },
-    syntax: ["liveEdit = false"],
+    syntax: ["liveEdit = false", "liveEdit = true"],
     desc: {
-      ru: "Совместная правка студии. По умолчанию `false`: чужие курсоры не видны. `true` — в одном скрипте видны курсор, выделение и набор других людей с доступом к студии, у курсора маленькая голова скина, ник при наведении на строку. Сохранение принимается только от последней копии: побеждает последнее сохранение или последняя принятая правка. Уже записанный конфиг сам не включает этот ключ: поставьте `true` и выполните `/sc reload config`. Клиент и сервер оба должны быть 0.4.7.",
-      en: "Shared studio editing. Default `false`: other carets stay hidden. `true` shows the caret, selection and typing of other people who can open the studio, a small skin head at the caret, and the name when the line is hovered. A save is accepted only from the latest copy: the last save or the last accepted edit wins. An existing config does not turn this on by itself: set `true` and run `/sc reload config`. Client and server both need 0.4.7."
+      ru: "Чтобы работать над одним скриптом вместе, в секции `[studio]` файла `scriptcraft/config.toml` на сервере задайте `liveEdit = true` и выполните `/sc reload config`. По умолчанию совместное редактирование отключено. Установите одинаковую версию мода на сервере и клиентах.\n\nРедакторы с доступом к Studio видят курсоры, выделения и изменения друг друга. У курсора видна голова игрока, а при наведении на строку — его имя. Сервер принимает сохранение только для актуальной копии файла. Если копия устарела, сервер пришлёт текущую версию.",
+      en: "To edit the same script together, set `liveEdit = true` in the `[studio]` section of the server’s `scriptcraft/config.toml` file and run `/sc reload config`. Live editing is off by default. Use the same mod version on the server and clients.\n\nEditors with Studio access see each other’s carets, selections and edits. Each caret shows a player head. Hover over a line to see the name. The server only accepts saves based on the latest revision and returns the current file if your copy is stale."
     },
     example: `[studio]
 	liveEdit = true   # совместное редактирование в реальном времени`,
@@ -6159,7 +6171,7 @@ define item plasma_rifle:
     example: `command /boss:
 	spawn geo entity "gecko:cyber_guardian" at player
 	play geo animation "roar" on last spawned entity once speed 1.0`,
-    since: "0.9.10", related: ["define-entity", "expr-leash", "eff-geo-item-block", "cond-geo-animation", "event-geo-anim"]
+    since: "0.9.10", related: ["define-entity", "cmd-summon", "expr-leash", "eff-geo-item-block", "cond-geo-animation", "event-geo-anim"]
   },
   {
     id: "eff-geo-item-block", category: "effects",

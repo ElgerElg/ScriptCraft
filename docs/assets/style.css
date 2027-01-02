@@ -1,4 +1,4 @@
-@import url("assistant.css?v=1.5.9-3");
+@import url("assistant.css?v=1.5.9-4");
 @font-face{font-family:Manrope;src:url(fonts/manrope-latin.woff2) format("woff2");font-weight:200 800;font-display:swap}
 @font-face{font-family:Manrope;src:url(fonts/manrope-cyrillic.woff2) format("woff2");font-weight:200 800;font-display:swap;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 :root {
@@ -40,9 +40,10 @@ kbd { border:1px solid var(--line);padding:1px 6px;font:600 11px/1.55 Manrope,sa
 .skip-link { position:fixed;top:-80px;z-index:1000;background:var(--panel);padding:12px }
 .skip-link:focus { top:4px }
 .top { background:color-mix(in srgb,var(--nav) 94%,transparent);backdrop-filter:blur(20px);border-bottom:1px solid var(--line);height:var(--top-h);position:sticky;top:0;z-index:40;display:flex;align-items:center;padding:0 clamp(18px,2vw,36px);gap:22px }
-.brand { display:flex;gap:10px;align-items:center;font-size:20px;letter-spacing:-.8px;font-weight:800;white-space:nowrap;min-width:calc(var(--side-w) - 28px) }
-.brand img { width:34px;transition:transform .35s }
-.brand:hover img { transform:translateY(-2px) rotate(-7deg) }
+.brand { display:flex;gap:6px;align-items:center;font-size:19px;letter-spacing:-.8px;font-weight:800;white-space:nowrap;min-width:calc(var(--side-w) - 28px) }
+.brand img { width:52px;height:52px;transition:transform .35s }
+.brand:hover img { transform:translateY(-2px) rotate(-5deg) }
+.mod-link {color:var(--accent);background:var(--soft)}
 .brand em { font-weight:500;font-style:normal;color:var(--muted);font-size:17px;letter-spacing:-.5px;margin-left:2px }
 .primary-nav { display:flex;gap:clamp(14px,2vw,32px);height:100% }
 .primary-nav a { display:flex;align-items:center;font-weight:700;color:var(--muted);position:relative;white-space:nowrap;transition:color .18s }
@@ -89,7 +90,7 @@ kbd { border:1px solid var(--line);padding:1px 6px;font:600 11px/1.55 Manrope,sa
   .nav-open .nav-shade { display:block;position:fixed;z-index:29;inset:var(--top-h) 0 0;background:#05081099;backdrop-filter:blur(3px) }
   html.nav-open { overflow:hidden }
   .top { padding:0 14px;gap:10px }
-  .brand { font-size:18px;gap:6px }.brand img{width:29px}.brand em {font-size:15px}
+  .brand { font-size:18px;gap:6px }.brand img{width:43px;height:43px}.brand em {font-size:15px}
   .top .primary-nav { display:none }
   .mobile-nav { display:flex;gap:0;flex-direction:column;border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:12px;height:auto }
   .mobile-nav a { padding:9px 12px;gap:10px }

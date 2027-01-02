@@ -52,15 +52,15 @@
   ];
   const navLinks = mobile => navigation().map(([id,href,i,label]) =>
     `<a href="${href}.html" ${id===page?'aria-current="page"':''}>${mobile?icon(i):''}${label}</a>`).join('');
-  const github = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .7A11.6 11.6 0 0 0 8.3 23.3c.58.1.79-.25.79-.56v-2.2c-3.24.7-3.92-1.37-3.92-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.03 1.78 2.72 1.27 3.38.97.1-.75.4-1.27.74-1.56-2.58-.29-5.3-1.29-5.3-5.75 0-1.27.45-2.31 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .97-.31 3.2 1.19a11 11 0 0 1 5.82 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.78.12 3.08.75.81 1.2 1.85 1.2 3.12 0 4.47-2.72 5.45-5.31 5.74.42.36.79 1.07.79 2.16v3.23c0 .31.2.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>';
+  const modPage = 'https://www.curseforge.com/minecraft/mc-mods/script-craft';
   $('top').innerHTML=`<button id="nav-toggle" class="icon-btn" aria-controls="side" aria-expanded="false" data-i18n-title="nav.menu">${icon('menu',22)}</button>
-    <a class="brand" href="index.html"><img alt="" src="assets/mark.svg"><span>ScriptCraft <em>Docs</em></span></a>
+    <a class="brand" href="index.html"><img alt="" width="52" height="52" src="assets/icon.png"><span>ScriptCraft <em>Docs</em></span></a>
     <nav class="primary-nav"></nav>
     <button class="find" id="find" aria-haspopup="dialog">${icon('search',17)}<span></span><kbd>${/Mac/.test(navigator.platform)?'⌘ K':'Ctrl K'}</kbd></button>
     <div class="top-actions">
       <button class="icon-btn lang" id="lang-toggle" data-i18n-title="lang.title">${icon('globe',17)}<span></span></button>
       <button class="icon-btn" id="theme-toggle" data-i18n-title="theme.title"></button><span class="tools-rule"></span>
-      <a href="https://github.com/ElgerElg/ScriptCraft" class="icon-btn" target="_blank" rel="noopener" title="GitHub">${github}</a>
+      <a href="${modPage}/files/all" class="icon-btn mod-link" target="_blank" rel="noopener" title="CurseForge">${icon("download",19)}</a>
     </div>`;
   const side=$('side'), mobile = document.createElement('nav');
   mobile.className='primary-nav mobile-nav';
@@ -68,7 +68,9 @@
   new MutationObserver(insertNav).observe(side,{childList:true});
   function updateHeader(){
     $('top').querySelector('nav').innerHTML=navLinks(false);
-    mobile.innerHTML=navLinks(true)+'<a href="https://github.com/ElgerElg/ScriptCraft">'+github+' GitHub</a>';
+    const getMod=t("Скачать мод на CurseForge","Download mod on CurseForge");
+    mobile.innerHTML=navLinks(true)+'<a href="'+modPage+'/files/all" target="_blank" rel="noopener">'+icon("download")+' '+getMod+'</a>';
+    $('top').querySelector('.mod-link').title=getMod;
     $('find').querySelector('span').textContent=$('find').title=t('Поиск по документации','Search documentation');
     $('lang-toggle').lastElementChild.textContent=SC.lang.toUpperCase();
     $('theme-toggle').innerHTML=icon(document.documentElement.dataset.theme==='light'?'moon':'sun',19);

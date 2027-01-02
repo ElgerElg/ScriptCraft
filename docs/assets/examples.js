@@ -27,12 +27,8 @@
     "tower-defense": ["games", "Tower Defense", "Tower Defense", "Совместная оборона на шести картах с улучшениями башен.", "Cooperative defense across six maps with tower upgrades."],
     dino: ["games", "Динозаврик", "Dino runner", "Прыжки, препятствия и смена дня и ночи в игровом окне.", "Jumps, obstacles and a day-night cycle inside a GUI."],
     snake: ["games", "Змейка", "Snake", "Управление с клавиатуры, рост змейки и таблица рекордов.", "Keyboard controls, a growing snake and a leaderboard."],
-    bag: ["basics", "Сумка", "Bag", "Свой инвентарь с автоматическим сбором предметов.", "A custom inventory that collects items automatically."],
     "features-02": ["basics", "Чат и таймеры", "Chat & timers", "Первый вход, бросок кубика, паузы и повторение действий.", "A first join, a dice roll, delays and repeated actions."],
-    "effect-commands": ["basics", "Эффекты в чате", "Chat effects", "Настройка и запуск строк скрипта через игровой чат.", "Configure and run script lines in the game chat."],
-    hud: ["ui", "Игровой HUD", "Game HUD", "Полосы, свой хотбар и управление стандартным интерфейсом.", "Status bars, a custom hotbar and vanilla UI controls."],
     armor: ["basics", "Дополнительная броня", "Extra armor", "Вторая полоса здоровья, которая поглощает урон первой.", "A second health bar that absorbs incoming damage first."],
-    menu: ["ui", "Лавка", "Shop", "Покупка за монеты через экран со слотами и кнопками.", "Spend coins using a menu with slots and buttons."]
   };
 
   // Small pixel glyphs use integer coordinates and three tones per project.
@@ -48,12 +44,8 @@
     "tower-defense": ["#ceb0ff", "M2 2h3v2h2V2h2v2h2V2h3v5h-2v6h1v2H3v-2h1V7H2z", "M2 5h12v2H2zM4 8h6v5H4zM3 13h4v2H3z", "M2 2h2v3H2zM7 2h2v3H7zM11 2h2v3h-2zM7 9h2v2H7z"],
     dino: ["#7dd171", "M1 5h2v3h3V6h2V2h6v5h-4v2h2v1h-2v2H9v3H7v-3H5v2H3v-3H1z", "M8 2h6v4H9v3H7v2H4V9h2V7h2z", "M9 3h2v1H9zM5 9h2v1H5z"],
     snake: ["#5ce4b2", "M1 6h4v2H3v3h6V8h-3V4h4V2h5v5h-4v6H1z", "M2 10h1v1h7v1H2zM7 5h5v2H7zM10 2h5v3h-5z", "M12 3h2v1h-2zM4 2h2v2H4z"],
-    bag: ["#ffbc6b", "M2 5h2V3h2V1h4v2h2v2h2v9H2z", "M4 3h8v9H4zM3 9h10v4H3z", "M6 4h4v1H6zM4 9h8v1H4zM7 10h2v2H7z"],
     "features-02": ["#72c4fa", "M2 2h12v12H2z", "M2 2h11v10H2z", "M4 4h2v2H4zM9 4h2v2H9zM4 9h2v2H4zM9 9h2v2H9zM7 6h1v2H7z"],
-    "effect-commands": ["#b8a2ff", "M1 2h14v10H7v1H5v2H3v-3H1z", "M1 2h14v8H1z", "M3 5h10v1H3zM3 7h6v1H3z"],
-    hud: ["#fb8287", "M1 3h14v4H1zM1 9h14v4H1z", "M2 4h10v2H2zM2 10h6v2H2z", "M2 4h7v1H2zM2 10h4v1H2z"],
     armor: ["#68defc", "M1 2h5v3h4V2h5v6h-3v6H4V8H1z", "M1 2h4v3h1v1h4V5h1V2h3v4h-3v6H5V6H1z", "M2 2h3v1H2zM11 2h3v1h-3zM5 7h2v4H5zM7 7h3v1H7z"],
-    menu: ["#ffab59", "M1 4h14v10H1z", "M1 4h14v4H1zM2 10h12v3H2z", "M2 4h11v1H2zM7 7h2v4H7z"]
   };
 
   const groupOf = p => catalog[p.id]?.[0] || "basics";
@@ -301,6 +293,10 @@
   }
 
   function route(event) {
+    if (location.hash === "#effect-commands") {
+      location.replace("start.html#effect-commands");
+      return;
+    }
     const last = active;
     const [id, filename] = location.hash.slice(1).split("/");
     active = projects.find(p => p.id === id);

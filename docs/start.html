@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ScriptCraft Docs — Начало работы · Studio, команды и конфиг v1.5.9</title>
   <meta name="description"
-    content="Установка ScriptCraft v1.5.9 для Minecraft Forge 1.20.1, обзор всех возможностей внутриигровой Studio, команды мода и актуальный config.toml.">
-  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
-  <link rel="stylesheet" href="assets/style.css?v=1.5.9-3">
-  <link rel="stylesheet" href="assets/guide.css?v=1.5.9-3">
+    content="Установка ScriptCraft для Minecraft Forge 1.20.1, первый скрипт, команды и эффекты в чате, совместное редактирование в Studio и настройка config.toml. Справочник версии 1.5.9.">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="assets/style.css?v=1.5.9-4">
+  <link rel="stylesheet" href="assets/guide.css?v=1.5.9-4">
 </head>
 
 <body data-page="guide">
@@ -20,488 +20,346 @@
     <aside class="sidebar guide-side" id="side">
       <div class="guide-nav-heading" id="guide-contents">
         <span class="l-ru">В этом руководстве</span><span class="l-en">In this guide</span>
-        <span id="guide-counter">01 / 04</span>
+        <span id="guide-counter">01 / 08</span>
       </div>
       <div class="guide-meter" aria-hidden="true"><div></div></div>
       <nav aria-labelledby="guide-contents" id="guide-nav">
-        <a class="side-link active" href="#install" aria-current="location">
-          <i data-guide-icon="package"></i><span class="l-ru">Установка мода</span><span class="l-en">Installation</span>
-        </a>
-        <a class="side-link" href="#studio">
-          <i data-guide-icon="monitor"></i>ScriptCraft Studio
-        </a>
-        <a class="side-link" href="#commands">
-          <i data-guide-icon="terminal"></i><span class="l-ru">Команды и чат</span><span class="l-en">Commands &amp; chat</span>
-        </a>
-        <a class="side-link" href="#config">
-          <i data-guide-icon="file"></i><span class="l-ru">Конфигурация</span><span class="l-en">Configuration</span>
-        </a>
+        <a class="side-link active" aria-current="location" href="#overview"><i data-guide-icon="compass"></i><span class="l-ru">Что такое ScriptCraft</span><span class="l-en">What is ScriptCraft?</span></a>
+        <a class="side-link" href="#install"><i data-guide-icon="package"></i><span class="l-ru">Установка</span><span class="l-en">Installation</span></a>
+        <a class="side-link" href="#first-script"><i data-guide-icon="code"></i><span class="l-ru">Первый скрипт</span><span class="l-en">First script</span></a>
+        <a class="side-link" href="#effect-commands"><i data-guide-icon="zap"></i><span class="l-ru">Эффект-команды</span><span class="l-en">Chat effects</span></a>
+        <a class="side-link" href="#studio"><i data-guide-icon="monitor"></i><span class="l-ru">Возможности Studio</span><span class="l-en">Inside Studio</span></a>
+        <a class="side-link" href="#live-edit"><i data-guide-icon="layers"></i><span class="l-ru">Совместная работа</span><span class="l-en">Collaboration</span></a>
+        <a class="side-link" href="#commands"><i data-guide-icon="terminal"></i><span class="l-ru">Команды мода</span><span class="l-en">Mod commands</span></a>
+        <a class="side-link" href="#config"><i data-guide-icon="file"></i><span class="l-ru">Настройки</span><span class="l-en">Configuration</span></a>
       </nav>
       <div class="guide-links">
-        <div class="guide-nav-heading"><span class="l-ru">Смотрите также</span><span class="l-en">Explore next</span></div>
+        <div class="guide-nav-heading"><span class="l-ru">Дальше</span><span class="l-en">Explore next</span></div>
         <a class="side-link" href="index.html"><i data-guide-icon="book"></i><span class="l-ru">Справочник синтаксиса</span><span class="l-en">Syntax reference</span></a>
-        <a class="side-link" href="examples.html"><i data-guide-icon="code"></i><span class="l-ru">Готовые примеры</span><span class="l-en">Examples</span></a>
+        <a class="side-link" href="examples.html"><i data-guide-icon="grid"></i><span class="l-ru">Готовые примеры</span><span class="l-en">Examples</span></a>
+        <a class="side-link" href="index.html?new=1.5.9"><i data-guide-icon="star"></i><span class="l-ru">Что нового в 1.5.9</span><span class="l-en">New in 1.5.9</span></a>
       </div>
     </aside>
-
     <main id="center" class="workspace">
       <article class="guide" id="guide">
-        <header class="guide-hero">
-          <div class="guide-kicker"><i data-guide-icon="compass"></i><span class="l-ru">Быстрый старт</span><span class="l-en">Quick start</span><span>v1.5.9</span></div>
-          <h1>
-            <span class="l-ru">Начало работы со ScriptCraft</span>
-            <span class="l-en">Getting started with ScriptCraft</span>
-          </h1>
-          <p>
-            <span class="l-ru">Установите мод на сервер и клиент, откройте Studio и настройте сервер в игре.</span>
-            <span class="l-en">Install the mod on your server and client, open Studio and configure your server in Minecraft.</span>
-          </p>
-          <div class="guide-facts">
-            <span>
-              <span><i data-guide-icon="box"></i>Minecraft 1.20.1</span>
-              <span>Forge 47.x</span><span>Java 17</span>
-            </span>
-            <span>
-              <span>Studio <kbd>F3</kbd> + <kbd>`</kbd></span>
-              <span><i data-guide-icon="zap"></i><code>/sc reload</code></span>
-            </span>
+        <header class="guide-hero" id="overview">
+          <div class="guide-intro">
+            <div class="guide-kicker"><i data-guide-icon="compass"></i><span class="l-ru">Начало работы</span><span class="l-en">Getting started</span><span>v1.5.9</span></div>
+            <h1><span class="l-ru">Что такое ScriptCraft</span><span class="l-en">What is ScriptCraft?</span></h1>
+            <p><span class="l-ru">ScriptCraft — мод для Minecraft Forge. Пишите скрипты <code>.sc</code> прямо в игре и меняйте правила своего мира без Java. Например, выдайте игроку набор при первом входе, покажите его здоровье на HUD или создайте мини-игру с собственными предметами.</span><span class="l-en">ScriptCraft is a Minecraft Forge mod. Write <code>.sc</code> scripts in the game to change how your world works without writing Java. Give new players a starter kit, show health on a custom HUD or build a minigame with your own items.</span></p>
+            <div class="guide-actions">
+              <a class="btn primary" href="https://www.curseforge.com/minecraft/mc-mods/script-craft/files/all" target="_blank" rel="noopener"><i data-guide-icon="download"></i><span class="l-ru">Скачать мод</span><span class="l-en">Download mod</span></a>
+              <a class="btn" href="https://www.curseforge.com/minecraft/mc-mods/script-craft" target="_blank" rel="noopener">CurseForge<i data-guide-icon="external"></i></a>
+            </div>
           </div>
+          <button class="guide-cover" type="button" id="guide-cover" aria-haspopup="dialog">
+            <img src="assets/curseforge/editor.png" alt="ScriptCraft Studio" fetchpriority="high">
+            <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Открыть снимок</span><span class="l-en">View screenshot</span></span>
+          </button>
         </header>
+        <p class="release-note"><i data-guide-icon="file"></i><span class="l-ru">Руководство описывает версию <b>1.5.9</b>. Сверьте номер сборки на CurseForge перед установкой. В более ранних версиях часть функций недоступна.</span><span class="l-en">This guide covers <b>1.5.9</b>. Check the file version on CurseForge before installing. Older builds may lack some features.</span></p>
 
-        <!-- 1. УСТАНОВКА МОДА -->
         <section class="start-sec" id="install">
-          <div class="start-sec-head">
-            <div>
-              <h2><span class="l-ru">Установка мода</span><span class="l-en">Installation</span></h2>
-              <p>
-                <span class="l-ru">Для работы хватит одного файла <code>.jar</code>. Дополнительные плагины, серверные ресурспаки и внешние редакторы не нужны.</span>
-                <span class="l-en">One <code>.jar</code> includes the tools you need. No extra plugins, server resource packs or external editors are required.</span>
-              </p>
-            </div>
-            <a class="guide-download" href="https://github.com/ElgerElg/ScriptCraft/releases" target="_blank" rel="noopener">
-              <i data-guide-icon="download"></i><span class="l-ru">Скачать с GitHub</span><span class="l-en">Download release</span>
-            </a>
-          </div>
-
-          <div class="steps-grid">
-            <div class="step-card">
-              <div class="step-num">01</div>
-              <h3><span class="l-ru">Платформа</span><span class="l-en">Requirements</span></h3>
-              <p>
-                <span class="l-ru">Установите <b>Minecraft 1.20.1</b> и загрузчик модов <b>Forge 47.x</b> на <b>Java 17</b>. Для 3D-моделей и анимаций игрока поддерживаются GeckoLib и playerAnimator.</span>
-                <span class="l-en">Install <b>Minecraft 1.20.1</b> with <b>Forge 47.x</b> running on <b>Java 17</b>. Optional GeckoLib &amp; playerAnimator integration works out of the box.</span>
-              </p>
-            </div>
-
-            <div class="step-card">
-              <div class="step-num">02</div>
-              <h3><span class="l-ru">Сервер и клиенты</span><span class="l-en">Server and clients</span></h3>
-              <p>
-                <span class="l-ru">Скопируйте <code>scriptcraft-1.5.9.jar</code> в папку <code>mods/</code> <b>на сервере и у каждого игрока</b>. При входе уже будут доступны свои экраны, динамический HUD, 3D-сущности и ID вида <code>modid:item</code>.</span>
-                <span class="l-en">Drop <code>scriptcraft-1.5.9.jar</code> into <code>mods/</code> on <b>both the server and every player client</b> to unlock custom GUI/HUD, 3D entities, and real <code>modid:item</code> IDs on first join.</span>
-              </p>
-            </div>
-
-            <div class="step-card">
-              <div class="step-num">03</div>
-              <h3><span class="l-ru">Первый запуск</span><span class="l-en">First launch</span></h3>
-              <p>
-                <span class="l-ru">Мод создаст папку <code>scriptcraft/</code> с примерами. Сервер отправит клиентам текстуры <code>.png</code>, модели <code>.geo.json</code>, шрифты <code>.ttf/.otf</code> и звуки <code>.ogg</code>. Регистр имён не важен. При входе клиент очистит устаревший кэш других серверов.</span>
-                <span class="l-en">On first launch ScriptCraft creates <code>scriptcraft/</code> with starter examples and silently streams custom <code>.png</code>, <code>.geo.json</code>, <code>.ttf/.otf</code> fonts, and <code>.ogg</code> audio to clients (case-insensitive resource paths, with automatic cleanup of stale cache from other servers on join).</span>
-              </p>
-            </div>
-          </div>
-
-          <div class="callout-banner">
-            <i data-guide-icon="terminal"></i>
-            <div>
-              <span class="l-ru"><b>Сборка из исходников.</b> Выполните <code>.\gradlew.bat build</code> (Windows) или <code>./gradlew build</code> (Linux/macOS) — готовый мод появится в <code>build/libs/</code>.</span>
-              <span class="l-en"><b>Building from source.</b> Run <code>.\gradlew.bat build</code> (Windows) or <code>./gradlew build</code> (Linux/macOS) — the compiled jar is placed in <code>build/libs/</code>.</span>
-            </div>
-          </div>
+          <h2><span class="l-ru">Установка мода</span><span class="l-en">Install the mod</span></h2>
+          <ol class="guide-steps">
+            <li><span class="l-ru"><b>Подготовьте игру.</b> Установите Minecraft <b>1.20.1</b>, Forge <b>47.x</b> и Java <b>17</b>. Для одиночной игры достаточно одного клиента с Forge.</span><span class="l-en"><b>Prepare the game.</b> Install Minecraft <b>1.20.1</b>, Forge <b>47.x</b> and Java <b>17</b>. For single-player, you only need a Forge client.</span></li>
+            <li><span class="l-ru"><b>Поместите файл мода в <code>mods/</code>.</b> Для версии 1.5.9 он называется <code>scriptcraft-1.5.9.jar</code>. В сетевой игре установите одну версию на сервере и у каждого игрока.</span><span class="l-en"><b>Place the mod file in <code>mods/</code>.</b> For 1.5.9 the file is <code>scriptcraft-1.5.9.jar</code>. In multiplayer, install the same version on the server and every client.</span></li>
+            <li><span class="l-ru"><b>Запустите мир или сервер.</b> Мод создаст папку <code>scriptcraft/</code>. Для проверки введите <code>/sc help</code> с правами оператора уровня 2. В одиночном мире для этого включите команды.</span><span class="l-en"><b>Start your world or server.</b> The mod creates the <code>scriptcraft/</code> folder. Run <code>/sc help</code> as a level 2 operator to check the installation. In single-player, enable cheats to use admin commands.</span></li>
+          </ol>
+          <details class="guide-more"><summary><i data-guide-icon="box"></i><span class="l-ru">Когда нужны дополнительные моды</span><span class="l-en">When to install extra mods</span><i data-guide-icon="chevron-down"></i></summary>
+            <p><span class="l-ru">Для 3D-моделей GeckoLib установите <b>GeckoLib 4.4+</b> на сервер и клиенты. Для анимаций игрока и сгибания конечностей клиентам нужны <b>PlayerAnimator</b> и <b>Bendy-lib</b>. Выбирайте сборки для Forge 1.20.1. Для обычных команд и событий эти библиотеки не нужны.</span><span class="l-en">For GeckoLib models, install <b>GeckoLib 4.4+</b> on the server and clients. Player animation and joint bending use <b>PlayerAnimator</b> and <b>Bendy-lib</b> on clients. Choose Forge 1.20.1 builds. Basic commands and events work without these libraries.</span></p>
+            <a href="index.html#studio-libs-and-colors"><span class="l-ru">Как проверить библиотеки в Studio</span><span class="l-en">Check library status in Studio</span></a>
+          </details>
         </section>
 
-        <!-- 2. ВСЁ ВНУТРИ STUDIO -->
+        <section class="start-sec" id="first-script">
+          <h2><span class="l-ru">Первый скрипт за три шага</span><span class="l-en">Write your first script</span></h2>
+          <p><span class="l-ru">Создадим команду <code>/hello</code>. Она поприветствует игрока по имени.</span><span class="l-en">Create a <code>/hello</code> command that greets the player by name.</span></p>
+          <ol class="guide-steps">
+            <li><span class="l-ru"><b>Откройте Studio.</b> В мире нажмите <kbd>F3</kbd> + <kbd>`</kbd> (клавиша <kbd>Ё</kbd>). По умолчанию нужен уровень оператора 2 или право <code>scriptcraft.studio</code>.</span><span class="l-en"><b>Open Studio.</b> In your world, press <kbd>F3</kbd> + <kbd>`</kbd> (backtick). By default this requires operator level 2 or the <code>scriptcraft.studio</code> permission.</span></li>
+            <li><span class="l-ru"><b>Создайте файл <code>hello.sc</code></b> в папке <code>scripts/</code> проводника Studio. Вставьте код. Перед <code>send</code> оставьте один Tab или четыре пробела.</span><span class="l-en"><b>Create <code>hello.sc</code></b> in the <code>scripts/</code> directory in Studio Explorer. Paste the code and keep one tab or four spaces before <code>send</code>.</span>
+              <div class="l-ru"><pre data-lang="sc" data-title="scripts/hello.sc">command /hello:
+    send "&amp;aПривет, %player%!" to player</pre></div>
+              <div class="l-en"><pre data-lang="sc" data-title="scripts/hello.sc">command /hello:
+    send "&amp;aHello, %player%!" to player</pre></div>
+            </li>
+            <li><span class="l-ru"><b>Сохраните файл</b> через <kbd>Ctrl</kbd> + <kbd>S</kbd> и введите <code>/hello</code> в чате. Если автоперезагрузка при сохранении отключена, сначала выполните <code>/sc reload hello</code>.</span><span class="l-en"><b>Save the file</b> with <kbd>Ctrl</kbd> + <kbd>S</kbd> and type <code>/hello</code> in chat. If auto-reload on save is off, first run <code>/sc reload hello</code>.</span></li>
+          </ol>
+          <p><span class="l-ru">В сообщении <code>%player%</code> заменяется именем игрока, а <code>&amp;a</code> окрашивает текст в зелёный. Чтобы приветствие появлялось при входе, замените первую строку на <code>on join:</code> и сохраните файл.</span><span class="l-en">In the message, <code>%player%</code> becomes the player’s name and <code>&amp;a</code> colors it green. To greet players when they join, change the first line to <code>on join:</code> and save the file.</span></p>
+          <div class="guide-inline-links"><a href="index.html#struct-command"><span class="l-ru">Своя команда</span><span class="l-en">Custom commands</span></a><a href="index.html#event-join"><span class="l-ru">Событие входа</span><span class="l-en">Join event</span></a><a href="index.html#struct-comment"><span class="l-ru">Отступы и комментарии</span><span class="l-en">Indentation and comments</span></a></div>
+        </section>
+
+        <section class="start-sec" id="effect-commands">
+          <h2><span class="l-ru">Эффект-команды в чате</span><span class="l-en">Run effects in chat</span></h2>
+          <p><span class="l-ru">Проверяйте отдельное действие прямо в чате. По умолчанию строка с <code>?</code> выполняется от вашего имени. Попробуйте <code>?= health of player</code>, чтобы узнать своё здоровье. Для проверки целого события или нескольких строк используйте файл <code>.sc</code>.</span><span class="l-en">Test a single action in chat. By default, a line starting with <code>?</code> runs as your player. Try <code>?= health of player</code> to see your current health. Use a <code>.sc</code> file for a full event or several lines.</span></p>
+          <div id="effect-command-example"></div>
+        </section>
+
         <section class="start-sec" id="studio">
-          <div class="start-sec-head">
-            <div>
-              <h2>ScriptCraft Studio</h2>
-              <p>
-                <span class="l-ru">Нажмите в мире <kbd>F3</kbd> + <kbd>`</kbd> (<kbd>Ё</kbd>) — откроется полноценная студия. Файлы, код, визуальная вёрстка экранов и HUD, 3D-модели, звуки и профайлер собраны в одном окне.</span>
-                <span class="l-en">Press <kbd>F3</kbd> + <kbd>`</kbd> in-game to open the built-in Studio. File management, code editing, drag-and-drop GUI/HUD layout, 3D model preview, audio playback, and server profiling all live in one window.</span>
-              </p>
-            </div>
-          </div>
-
+          <h2><span class="l-ru">Возможности Studio</span><span class="l-en">Explore Studio</span></h2>
+          <p><span class="l-ru">Откройте проводник, выберите файл и переключайтесь между редактором кода и визуальными инструментами. Нажмите на снимок, чтобы рассмотреть интерфейс.</span><span class="l-en">Open Explorer, select a file and switch between code and visual tools. Select a screenshot to see the interface at full size.</span></p>
           <div class="studio-tabs" id="studio-tabs" role="tablist" aria-label="Studio">
-            <button type="button" class="studio-tab active" data-shot="editor" id="tab-editor" role="tab" aria-controls="panel-editor" aria-selected="true" tabindex="0">
-              <i data-guide-icon="code"></i><span class="l-ru">Редактор</span><span class="l-en">Editor</span>
-            </button>
-            <button type="button" class="studio-tab" data-shot="gui" id="tab-gui" role="tab" aria-controls="panel-gui" aria-selected="false" tabindex="-1">
-              <i data-guide-icon="layers"></i><span class="l-ru">GUI и HUD</span><span class="l-en">GUI &amp; HUD</span>
-            </button>
-            <button type="button" class="studio-tab" data-shot="animator" id="tab-animator" role="tab" aria-controls="panel-animator" aria-selected="false" tabindex="-1">
-              <i data-guide-icon="box"></i><span class="l-ru">Анимации и звуки</span><span class="l-en">Animations &amp; sound</span>
-            </button>
-            <button type="button" class="studio-tab" data-shot="profiler" id="tab-profiler" role="tab" aria-controls="panel-profiler" aria-selected="false" tabindex="-1">
-              <i data-guide-icon="zap"></i><span class="l-ru">Профайлер</span><span class="l-en">Profiler</span>
-            </button>
+            <button type="button" class="studio-tab active" data-shot="editor" id="tab-editor" role="tab" aria-controls="panel-editor" aria-selected="true" tabindex="0"><i data-guide-icon="code"></i><span class="l-ru">Код</span><span class="l-en">Code</span></button>
+            <button type="button" class="studio-tab" data-shot="gui" id="tab-gui" role="tab" aria-controls="panel-gui" aria-selected="false" tabindex="-1"><i data-guide-icon="monitor"></i><span class="l-ru">GUI и HUD</span><span class="l-en">GUI &amp; HUD</span></button>
+            <button type="button" class="studio-tab" data-shot="region" id="tab-region" role="tab" aria-controls="panel-region" aria-selected="false" tabindex="-1"><i data-guide-icon="layers"></i><span class="l-ru">Регионы</span><span class="l-en">Regions</span></button>
+            <button type="button" class="studio-tab" data-shot="animator" id="tab-animator" role="tab" aria-controls="panel-animator" aria-selected="false" tabindex="-1"><i data-guide-icon="box"></i><span class="l-ru">Анимации</span><span class="l-en">Animations</span></button>
+            <button type="button" class="studio-tab" data-shot="profiler" id="tab-profiler" role="tab" aria-controls="panel-profiler" aria-selected="false" tabindex="-1"><i data-guide-icon="zap"></i><span class="l-ru">Профайлер</span><span class="l-en">Profiler</span></button>
           </div>
-
           <div class="studio-stage">
-            <!-- Panel 1: Editor -->
             <div class="studio-panel active" data-panel="editor" role="tabpanel" id="panel-editor" aria-labelledby="tab-editor">
-              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-editor.png">
-                <img src="assets/studio-editor.png" alt="ScriptCraft Studio Code Editor & File Explorer" loading="eager">
+              <button type="button" class="studio-shot-wrap" data-zoom="assets/curseforge/editor.png" aria-haspopup="dialog">
+                <img src="assets/curseforge/editor.png" alt="ScriptCraft Studio · Code" loading="lazy">
                 <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Увеличить</span><span class="l-en">Zoom</span></span>
               </button>
               <div class="studio-caption">
-                <div class="l-ru">
-                  <p><b>Редактор кода.</b> Studio на NanoVG поддерживает вкладки, плавные анимации и прокрутку мышью. Линтер подчёркивает ошибки, проверяет ссылки между файлами и подсказывает исправления до <code>/sc reload</code>. Предупреждения «Жёлтого линтера» включаются в настройках.</p>
-                  <p><b>Переменные.</b> Откройте <code>variables/variables.json</code>, чтобы увидеть дерево <code>::</code>, отслеживать <code>{var}</code> и <code>{-temp}</code> прямо в памяти сервера, редактировать значения и восстанавливать резервные копии.</p>
-                </div>
-                <div class="l-en">
-                  <p><b>Code editor.</b> The NanoVG interface offers tabs, smooth animations and draggable scrollbars. The live linter underlines mistakes, checks symbols across files and suggests fixes before <code>/sc reload</code>. Toggle “Yellow linter” warnings in Settings.</p>
-                  <p><b>Variables.</b> Open <code>variables/variables.json</code> for the <code>::</code> tree, live updates of <code>{var}</code> and <code>{-temp}</code> from server memory, typed editing and backup recovery.</p>
-                </div>
-                <div class="studio-feat-chips">
-                  <span class="l-ru">Дерево переменных</span><span class="l-en">Live Variables Tree</span>
-                  <span>NanoVG UI</span>
-                  <span class="l-ru">Поиск по вкладкам</span><span class="l-en">Find in All Tabs</span>
-                  <span class="l-ru">Автоперезагрузка</span><span class="l-en">Auto-Reload Toggle</span>
-                </div>
+                <h3><span class="l-ru">Код</span><span class="l-en">Code</span></h3>
+                <p><span class="l-ru">Пишите код с подсказками по <kbd>Ctrl</kbd> + <kbd>Space</kbd>. Линтер проверяет связи между файлами и подчёркивает ошибки. Нажмите на запись журнала, чтобы перейти к проблемной строке.</span><span class="l-en">Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> for completions. The linter checks references across files and underlines errors. Click a journal entry to jump to the relevant line.</span></p>
+                <a href="index.html#studio-live-linter"><span class="l-ru">Проверка скриптов</span><span class="l-en">Script checks</span></a>
               </div>
             </div>
-
-            <!-- Panel 2: GUI & HUD -->
             <div class="studio-panel" data-panel="gui" role="tabpanel" id="panel-gui" aria-labelledby="tab-gui" hidden>
-              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-gui-hud.png">
-                <img src="assets/studio-gui-hud.png" alt="ScriptCraft Studio Visual GUI and HUD Editor" loading="lazy">
+              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-gui-hud.png" aria-haspopup="dialog">
+                <img src="assets/studio-gui-hud.png" alt="ScriptCraft Studio · GUI &amp; HUD" loading="lazy">
                 <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Увеличить</span><span class="l-en">Zoom</span></span>
               </button>
               <div class="studio-caption">
-                <div class="l-ru">
-                  <p><b>«❖ Редактор»</b> объединяет 14 инструментов, включая атрибуты, GUI, HUD и 3D-экраны. Для списков есть прокрутка колесом и слайдером, для кликов — фильтры и <code>click_sound</code>.</p>
-                  <p><b>Мир.</b> Настраивайте регионы, <code>__global__</code>, атмосферу и постэффекты с 3D-камерой. В FX Studio есть спрайты PNG, сетка, градиенты и подсказки по Tab.</p>
-                  <p><b>Модели.</b> В Prop Gizmo доступны <code>attach prop</code>, <code>PlayerPropLayer</code>, стрелки и кольца поворота, просмотр всех пропов при ходьбе, выбор костей <code>bones</code> и крепление брони <code>rigged</code> к плечам, рукам и ногам.</p>
-                  <p><b>Объекты.</b> Настраивайте мобов, транспорт с точками мест <code>D/P/G</code>, крафты, лут, Waypoints, NPC, блоки и предметы.</p>
-                </div>
-                <div class="l-en">
-                  <p><b>❖ Editor</b> groups 14 tools including attributes, GUI, HUD and 3D screens. Lists support wheel and scrollbar input. Clicks support filters and <code>click_sound</code>.</p>
-                  <p><b>World.</b> Adjust regions, <code>__global__</code>, atmosphere and post-processing with a free 3D camera. FX Studio offers PNG sprites, a floor grid, gradients and Tab completion.</p>
-                  <p><b>Models.</b> Prop Gizmo supports <code>attach prop</code>, live <code>PlayerPropLayer</code>, 3D arrows and rotation rings, multi-prop walk preview, bone slicing with <code>bones</code> and <code>rigged</code> armor on shoulders, arms and legs.</p>
-                  <p><b>Objects.</b> Work with mobs, vehicles with <code>D/P/G</code> seat pins, recipes, loot, waypoints, NPCs, blocks and items.</p>
-                </div>
-                <div class="studio-feat-chips">
-                  <span>FX Studio &amp; 3D Prop Gizmo</span>
-                  <span class="l-ru">Фоновый линтер</span><span class="l-en">Live Background Linter</span>
-                  <span class="l-ru">Транспорт, регионы и эффекты</span><span class="l-en">Vehicles, Regions &amp; Post-FX</span>
-                  <span class="l-ru">Дерево файлов и избранное</span><span class="l-en">Collapsible Tree + ★ Favorites</span>
-                </div>
+                <h3><span class="l-ru">GUI и HUD</span><span class="l-en">GUI &amp; HUD</span></h3>
+                <p><span class="l-ru">В редакторе GUI соберите меню с кнопками и списками. Для индикаторов здоровья и брони выберите HUD. Настройте привязку к краю экрана, слои и размеры элементов.</span><span class="l-en">Use the GUI editor for menus with buttons and lists. Choose HUD for health and armor bars. Set screen anchors, layer order and element dimensions.</span></p>
+                <a href="index.html#studio-universal-editor"><span class="l-ru">Визуальные редакторы</span><span class="l-en">Visual editors</span></a>
               </div>
             </div>
-
-            <!-- Panel 3: 3D Animator -->
+            <div class="studio-panel" data-panel="region" role="tabpanel" id="panel-region" aria-labelledby="tab-region" hidden>
+              <button type="button" class="studio-shot-wrap" data-zoom="assets/curseforge/region.png" aria-haspopup="dialog">
+                <img src="assets/curseforge/region.png" alt="ScriptCraft Studio · Regions" loading="lazy">
+                <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Увеличить</span><span class="l-en">Zoom</span></span>
+              </button>
+              <div class="studio-caption">
+                <h3><span class="l-ru">Регионы</span><span class="l-en">Regions</span></h3>
+                <p><span class="l-ru">Выберите границы зоны и задайте освещение, атмосферу и эффекты экрана. Для настроек всего мира используйте регион <code>__global__</code>.</span><span class="l-en">Define a zone and adjust its lighting, atmosphere and screen effects. Use the <code>__global__</code> region for world-wide settings.</span></p>
+                <a href="index.html#region-atmosphere-global"><span class="l-ru">Атмосфера мира</span><span class="l-en">World atmosphere</span></a>
+              </div>
+            </div>
             <div class="studio-panel" data-panel="animator" role="tabpanel" id="panel-animator" aria-labelledby="tab-animator" hidden>
-              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-animator.png">
-                <img src="assets/studio-animator.png" alt="ScriptCraft Studio 3D Blockbench GeckoLib Viewer & Audio Player" loading="lazy">
+              <button type="button" class="studio-shot-wrap" data-zoom="assets/curseforge/animation.png" aria-haspopup="dialog">
+                <img src="assets/curseforge/animation.png" alt="ScriptCraft Studio · Animations" loading="lazy">
                 <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Увеличить</span><span class="l-en">Zoom</span></span>
               </button>
               <div class="studio-caption">
-                <div class="l-ru">
-                  <p><b>Модели.</b> Вращайте модели GeckoLib (<code>.geo.json</code>) и обычные JSON-модели блоков и предметов Minecraft и Blockbench. Поддерживаются <code>elements</code>, <code>parent</code> и <code>item/generated</code>. Нажмите на куб, чтобы скопировать <code>hitbox</code>.</p>
-                  <p><b>Анимации и медиа.</b> Редактируйте движения игрока в 3D-аниматоре. Кнопки просмотра появляются только для файлов с моделями или анимациями. В проводнике Studio можно просматривать <code>.png</code> и слушать <code>.ogg</code>.</p>
-                </div>
-                <div class="l-en">
-                  <p><b>Models.</b> Orbit GeckoLib (<code>.geo.json</code>) and standard Minecraft or Blockbench JSON models. The viewer supports <code>elements</code>, <code>parent</code> chains and <code>item/generated</code>. Click a cube to copy its <code>hitbox</code>.</p>
-                  <p><b>Animations and media.</b> Edit player movement in the 3D Animator. Preview buttons appear only for model and animation files. Use Studio Explorer to view <code>.png</code> assets and play <code>.ogg</code> audio.</p>
-                </div>
-                <div class="studio-feat-chips">
-                  <span>Blockbench 3D</span>
-                  <span class="l-ru">Плеер .ogg</span><span class="l-en">.ogg Player</span>
-                  <span class="l-ru">Автосинхронизация</span><span class="l-en">Auto Asset Sync</span>
-                </div>
+                <h3><span class="l-ru">Анимации</span><span class="l-en">Animations</span></h3>
+                <p><span class="l-ru">Расставьте ключевые кадры движений игрока на шкале времени. В проводнике можно открыть модели GeckoLib и Minecraft, проверить границы <code>hitbox</code> и прослушать <code>.ogg</code>.</span><span class="l-en">Place player keyframes on the timeline. Explorer also previews GeckoLib and Minecraft models, lets you inspect <code>hitbox</code> bounds and plays <code>.ogg</code> files.</span></p>
+                <a href="index.html#studio-anim-editor"><span class="l-ru">Редактор анимаций</span><span class="l-en">Animation editor</span></a>
               </div>
             </div>
-
-            <!-- Panel 4: Profiler & Journal -->
             <div class="studio-panel" data-panel="profiler" role="tabpanel" id="panel-profiler" aria-labelledby="tab-profiler" hidden>
-              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-profiler.png">
-                <img src="assets/studio-profiler.png" alt="ScriptCraft Studio Server Profiler & Diagnostic Journal" loading="lazy">
+              <button type="button" class="studio-shot-wrap" data-zoom="assets/studio-profiler.png" aria-haspopup="dialog">
+                <img src="assets/studio-profiler.png" alt="ScriptCraft Studio · Profiler" loading="lazy">
                 <span class="studio-zoom-hint"><i data-guide-icon="search"></i><span class="l-ru">Увеличить</span><span class="l-en">Zoom</span></span>
               </button>
               <div class="studio-caption">
-                <div class="l-ru">
-                  <p><b>Профайлер.</b> Проверяйте, сколько миллисекунд за тик занимает каждый скрипт и событие.</p>
-                  <p><b>Журнал.</b> Нажмите на сообщение об ошибке или предупреждение, чтобы перейти к нужной строке в редакторе.</p>
-                </div>
-                <div class="l-en">
-                  <p><b>Profiler.</b> Monitor the real-time cost of each script and event in milliseconds per tick.</p>
-                  <p><b>Journal.</b> Click a syntax or runtime warning to jump to the exact line in the editor.</p>
-                </div>
-                <div class="studio-feat-chips">
-                  <span class="l-ru">Замеры в мс/тик</span><span class="l-en">ms/tick Profiler</span>
-                  <span class="l-ru">Переход к ошибке в один клик</span><span class="l-en">1-Click Error Jump</span>
-                  <span class="l-ru">Защита 20 TPS</span><span class="l-en">20 TPS Safe</span>
-                </div>
+                <h3><span class="l-ru">Профайлер</span><span class="l-en">Profiler</span></h3>
+                <p><span class="l-ru">Сравните время выполнения скриптов и событий в миллисекундах за тик. Если сервер замедляется, проверьте частые таймеры и циклы в самых затратных обработчиках.</span><span class="l-en">Compare the time scripts and events take in milliseconds per tick. When the server slows down, inspect frequent timers and loops in the most expensive handlers.</span></p>
+                <a href="index.html#cfg-studio-history-profiler"><span class="l-ru">Профайлер и история</span><span class="l-en">Profiler and history</span></a>
               </div>
             </div>
           </div>
+          <a class="guide-source" href="https://www.curseforge.com/minecraft/mc-mods/script-craft/gallery" target="_blank" rel="noopener"><span class="l-ru">Галерея ScriptCraft на CurseForge</span><span class="l-en">ScriptCraft gallery on CurseForge</span><i data-guide-icon="external"></i></a>
+          <dl class="guide-features">
+            <div><dt><a href="index.html#struct-define-item"><span class="l-ru">Блоки и предметы</span><span class="l-en">Blocks and items</span></a></dt><dd><span class="l-ru">Создайте предмет с ID вида <code>team:wand</code>. Опишите свойства в <code>define item</code>, а текстуры положите в <code>resources/assets/team/</code>. Для блоков есть <code>define block</code>.</span><span class="l-en">Give an item an ID like <code>team:wand</code>. Set its properties with <code>define item</code> and add textures under <code>resources/assets/team/</code>. Use <code>define block</code> for blocks.</span></dd></div>
+            <div><dt><a href="index.html#define-entity"><span class="l-ru">Сущности и транспорт</span><span class="l-en">Entities and vehicles</span></a></dt><dd><span class="l-ru">Соберите моба или транспорт с 3D-моделью через <code>define entity</code>. Для транспорта можно задать места водителя и пассажиров.</span><span class="l-en">Use <code>define entity</code> to build a mob or a vehicle with a 3D model. Vehicles can include seats for a driver and passengers.</span></dd></div>
+            <div><dt><a href="index.html#studio-schematics-editor"><span class="l-ru">Частицы и схематики</span><span class="l-en">Particles and schematics</span></a></dt><dd><span class="l-ru">Настройте спрайты и градиенты в FX Studio. В редакторе схематик проверьте постройку в 3D до размещения в мире.</span><span class="l-en">Adjust sprites and gradients in FX Studio. Preview builds in 3D in the schematic editor before placing them in your world.</span></dd></div>
+            <div><dt><a href="index.html#studio-variables-manager"><span class="l-ru">Переменные</span><span class="l-en">Variables</span></a></dt><dd><span class="l-ru">Откройте <code>variables/variables.json</code> в Studio, чтобы следить за значениями на сервере, редактировать их и восстанавливать резервные копии.</span><span class="l-en">Open <code>variables/variables.json</code> in Studio to monitor live values on the server, edit them and restore backups.</span></dd></div>
+          </dl>
+          <details class="guide-more"><summary><i data-guide-icon="terminal"></i><span class="l-ru">Горячие клавиши по умолчанию</span><span class="l-en">Default shortcuts</span><i data-guide-icon="chevron-down"></i></summary>
+            <dl class="guide-features">
+              <div><dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></dt><dd><span class="l-ru">Сохранить все файлы</span><span class="l-en">Save all files</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>R</kbd></dt><dd><span class="l-ru">Перезагрузить текущий скрипт</span><span class="l-en">Reload the current script</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>F</kbd></dt><dd><span class="l-ru">Найти в файле</span><span class="l-en">Find in file</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>H</kbd></dt><dd><span class="l-ru">Найти и заменить</span><span class="l-en">Find and replace</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>G</kbd></dt><dd><span class="l-ru">Перейти к строке</span><span class="l-en">Go to line</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>/</kbd></dt><dd><span class="l-ru">Закомментировать строку</span><span class="l-en">Toggle line comment</span></dd></div>
+              <div><dt><kbd>Ctrl</kbd> + <kbd>L</kbd></dt><dd><span class="l-ru">Управлять блокировкой файла или диапазона строк</span><span class="l-en">Manage a file or line-range lock</span></dd></div>
+            </dl>
+          </details>
         </section>
 
-        <!-- 3. КОМАНДЫ МОДА -->
-        <section class="start-sec" id="commands">
-          <div class="start-sec-head">
-            <div>
-              <h2><span class="l-ru">Команды и чат</span><span class="l-en">Commands and chat</span></h2>
-              <p>
-                <span class="l-ru">Корневые алиасы <code>/sc</code>, <code>/scriptcraft</code> и <code>/script</code> полностью идентичны (требуется уровень оператора <code>2</code>, работает автодополнение по <kbd>Tab</kbd>).</span>
-                <span class="l-en"><code>/sc</code>, <code>/scriptcraft</code>, and <code>/script</code> are interchangeable aliases (requires OP level <code>2</code> with full <kbd>Tab</kbd> completion).</span>
-              </p>
-            </div>
-          </div>
+        <section class="start-sec" id="live-edit">
+          <h2><span class="l-ru">Работа над одним скриптом</span><span class="l-en">Edit a script together</span></h2>
+          <p><span class="l-ru">Включите совместное редактирование на сервере, чтобы видеть курсоры, выделения и правки коллег в одном файле. По умолчанию <code>liveEdit</code> выключен.</span><span class="l-en">Enable live editing on the server to see teammates’ carets, selections and changes in the same file. The <code>liveEdit</code> setting is off by default.</span></p>
+          <ol class="guide-steps">
+            <li><span class="l-ru"><b>Настройте доступ.</b> Оставьте <code>requireOp = true</code> и выдайте доверенным редакторам право <code>scriptcraft.studio</code> через Forge или LuckPerms. При <code>false</code> редактировать сможет любой игрок.</span><span class="l-en"><b>Set permissions.</b> Keep <code>requireOp = true</code> and grant trusted editors <code>scriptcraft.studio</code> through Forge or LuckPerms. Setting this to <code>false</code> lets every player edit.</span></li>
+            <li><span class="l-ru"><b>Измените существующую секцию</b> <code>[studio]</code> файла <code>scriptcraft/config.toml</code>. Задайте <code>liveEdit = true</code>, сохраните изменения и выполните <code>/sc reload config</code>.</span><span class="l-en"><b>Edit the existing</b> <code>[studio]</code> section in <code>scriptcraft/config.toml</code>. Set <code>liveEdit = true</code>, save the changes and run <code>/sc reload config</code>.</span></li>
+            <li><span class="l-ru"><b>Откройте один и тот же файл</b> на двух клиентах. Сохраните готовые правки через <kbd>Ctrl</kbd> + <kbd>S</kbd>. Сервер отклонит сохранение устаревшей копии и пришлёт актуальную версию.</span><span class="l-en"><b>Open the same file</b> on both clients. Press <kbd>Ctrl</kbd> + <kbd>S</kbd> when ready to save. The server rejects stale saves and returns the current revision.</span></li>
+          </ol>
+          <div class="callout-banner"><i data-guide-icon="file"></i><div><span class="l-ru">По умолчанию Studio сохраняет предыдущую версию скрипта перед записью и хранит её три дня. В истории можно сравнить изменения. Настройки срока хранения находятся в <a href="#config">конфигурации</a>.</span><span class="l-en">Studio keeps a snapshot before each save for three days by default. Compare changes in the history view. Adjust how long snapshots are kept in <a href="#config">configuration</a>.</span></div></div>
+        </section>
 
+        <section class="start-sec" id="commands">
+          <h2><span class="l-ru">Команды мода</span><span class="l-en">Mod commands</span></h2>
+          <p><span class="l-ru">Для команд <code>/sc</code> нужен уровень оператора 2. Полная форма — <code>/scriptcraft</code>. Псевдоним <code>/script</code> доступен, если его не занял другой мод. Нажимайте <kbd>Tab</kbd> для автодополнения.</span><span class="l-en">Commands under <code>/sc</code> require operator level 2. The full name is <code>/scriptcraft</code>. The <code>/script</code> alias works when no other mod has claimed it. Press <kbd>Tab</kbd> for suggestions.</span></p>
+          <p><span class="l-ru">Угловые скобки обозначают обязательный аргумент, квадратные — необязательный. Замените их вместе с текстом внутри. Нажмите на команду, чтобы открыть справку. Кнопка справа копирует начало команды для ввода в игре.</span><span class="l-en">Angle brackets mark a required argument. Square brackets mark an optional one. Replace the brackets and their contents. Click a command for its reference. The button on the right copies its prefix for use in-game.</span></p>
           <label class="guide-filter">
-            <i data-guide-icon="search"></i>
-            <input type="search" id="command-filter" autocomplete="off" spellcheck="false" aria-controls="guide-commands">
+            <i data-guide-icon="search"></i><input type="search" id="command-filter" autocomplete="off" spellcheck="false" aria-controls="guide-commands">
             <output for="command-filter" id="cmd-count"></output>
           </label>
           <div class="cmd-grid" id="guide-commands">
-            <p id="cmd-empty" hidden><span class="l-ru">Совпадений нет. Измените запрос или очистите поле.</span><span class="l-en">No matches. Try different terms or clear the field.</span></p>
+            <p id="cmd-empty" hidden><span class="l-ru">Нет совпадений. Введите другое слово.</span><span class="l-en">No matches. Try a different term.</span></p>
             <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>F3 + `</code></div>
-                <p><span class="l-ru">Открыть внутриигровую <b>ScriptCraft Studio</b> (редактор, проводник, GUI/HUD, 3D-аниматор, журнал и профайлер).</span><span class="l-en">Open the in-game <b>ScriptCraft Studio</b> (editor, explorer, GUI/HUD builder, 3D viewer, journal &amp; profiler).</span></p>
-              </div>
+              <div class="cmd-sample"><a href="index.html#cmd-help"><code>/sc help</code></a></div>
+              <p><span class="l-ru">Открыть справку. Можно ввести только <code>/sc</code>.</span><span class="l-en">Show help. You can also enter just <code>/sc</code>.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc help"><i data-guide-icon="copy"></i></button>
             </div>
-
             <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc reload</code></div>
-                <p><span class="l-ru">Горячая перезагрузка: перечитать <code>config.toml</code>, синхронизировать ресурсы и перезапустить все скрипты.</span><span class="l-en">Hot reload everything: reread <code>config.toml</code>, sync assets, and reload all active scripts.</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc reload"><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc reload &lt;script&gt;</code></div>
-                <p><span class="l-ru">Мгновенно перезагрузить только один скрипт (поддерживаются подпапки: <code>minigames/td</code>, без <code>.sc</code>).</span><span class="l-en">Reload a single script file instantly (supports subfolders like <code>minigames/td</code>, <code>.sc</code> optional).</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc reload "><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc reload resources</code></div>
-                <p><span class="l-ru">Пересканировать <code>scriptcraft/resources/</code> и отправить клиентам только новые/изменённые файлы.</span><span class="l-en">Rescan <code>scriptcraft/resources/</code> and delta-sync updated textures, models, and <code>.ogg</code> sounds to clients.</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc reload resources"><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc reload config</code></div>
-                <p><span class="l-ru">Перечитать только <code>scriptcraft/config.toml</code> (также применяется автоматически при сохранении файла).</span><span class="l-en">Reload only <code>scriptcraft/config.toml</code> (also auto-reloads whenever saved on disk).</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc reload config"><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc enable &lt;script&gt;</code> / <code>disable</code></div>
-                <p><span class="l-ru">Включить или выключить скрипт на лету (выключенные скрипты получают префикс <code>-имя.sc</code> и выгружают свои команды и HUD).</span><span class="l-en">Enable or disable a script live (disabled scripts are prefixed with <code>-name.sc</code> and cleanly unload their commands &amp; HUD).</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc enable "><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc give &lt;players&gt; &lt;id&gt; [count]</code></div>
-                <p><span class="l-ru">Выдать кастомный предмет или блок из <code>define item</code> / <code>define block</code> с его моделями и статами.</span><span class="l-en">Give custom items or blocks defined via <code>define item</code> / <code>define block</code>.</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc give @s "><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc summon &lt;id&gt; [x y z]</code></div>
-                <p><span class="l-ru">Призвать кастомную 3D-сущность (босса, моба, турель или декор) из <code>define entity</code> (синоним: <code>/sc spawn</code>).</span><span class="l-en">Summon a custom 3D GeckoLib entity from <code>define entity</code> (alias: <code>/sc spawn</code>).</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="/sc summon "><i data-guide-icon="copy"></i></button>
-            </div>
-
-            <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><code>/sc list</code> &amp; <code>/sc ids</code></div>
-                <p><span class="l-ru"><code>/sc list</code> показывает статистику скриптов, команд и переменных; <code>/sc ids</code> выводит зарегистрированные ID блоков и предметов.</span><span class="l-en"><code>/sc list</code> shows loaded scripts, commands, and variable counts; <code>/sc ids</code> lists bound custom block/item IDs.</span></p>
-              </div>
+              <div class="cmd-sample"><a href="index.html#cmd-list"><code>/sc list</code></a></div>
+              <p><span class="l-ru">Проверить, какие скрипты загружены, и посмотреть статистику команд и переменных.</span><span class="l-en">List loaded scripts and show command and variable counts.</span></p>
               <button class="guide-copy" type="button" data-copy-cmd="/sc list"><i data-guide-icon="copy"></i></button>
             </div>
-
             <div class="cmd-card">
-              <div class="cmd-card-main">
-                <div class="cmd-sample"><span class="l-ru"><code>?&lt;эффект&gt;</code> / <code>?send &lt;выражение&gt;</code></span><span class="l-en"><code>?&lt;effect&gt;</code> / <code>?send &lt;expression&gt;</code></span></div>
-                <p><span class="l-ru"><b>Эффект-команды прямо в чате:</b> начните сообщение с <code>?</code>, чтобы мгновенно протестировать любой эффект или выражение без создания файла!</span><span class="l-en"><b>Live chat effect commands:</b> prefix any chat message with <code>?</code> to execute an effect or inspect any expression on the fly!</span></p>
-              </div>
-              <button class="guide-copy" type="button" data-copy-cmd="?spawn particle flame at player count 25"><i data-guide-icon="copy"></i></button>
+              <div class="cmd-sample"><a href="index.html#cmd-reload"><code>/sc reload</code></a></div>
+              <p><span class="l-ru">Перечитать конфигурацию, синхронизировать ресурсы и перезагрузить все скрипты.</span><span class="l-en">Reload configuration, sync resources and reload all scripts.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc reload"><i data-guide-icon="copy"></i></button>
             </div>
-          </div>
-
-          <div class="callout-banner">
-            <i data-guide-icon="zap"></i>
-            <div>
-              <span class="l-ru"><b>Примеры быстрых проверок в чате через <code>?</code>:</b> напишите <code>?spawn particle end_rod at player count 30</code>, <code>?send player's world</code>, <code>?send targeted entity</code> или <code>?=distance between player and spawn</code> — результат мгновенно появится у вас в игре!</span>
-              <span class="l-en"><b>Instant testing in chat with <code>?</code>:</b> type <code>?spawn particle end_rod at player count 30</code>, <code>?send player's world</code>, <code>?send targeted entity</code>, or <code>?=distance between player and spawn</code> right in chat!</span>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-reload"><code>/sc reload &lt;script&gt;</code></a></div>
+              <p><span class="l-ru">Перезагрузить один скрипт. Для файла <code>scripts/arena/game.sc</code> введите <code>/sc reload arena/game</code>.</span><span class="l-en">Reload one script. Use <code>/sc reload arena/game</code> for <code>scripts/arena/game.sc</code>.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc reload "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-reload"><code>/sc reload config</code></a></div>
+              <p><span class="l-ru">Перечитать <code>config.toml</code> и обновить команды игроков.</span><span class="l-en">Reread <code>config.toml</code> and refresh command lists.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc reload config"><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-reload"><code>/sc reload resources</code></a></div>
+              <p><span class="l-ru">Пересканировать <code>resources/assets/</code> и отправить изменения подключённым игрокам.</span><span class="l-en">Rescan <code>resources/assets/</code> and sync changes to connected players.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc reload resources"><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-disable"><code>/sc enable &lt;script&gt;</code></a></div>
+              <p><span class="l-ru">Включить ранее отключённый скрипт. Выберите имя через <kbd>Tab</kbd>.</span><span class="l-en">Enable a disabled script. Pick its name with <kbd>Tab</kbd>.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc enable "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-disable"><code>/sc disable &lt;script&gt;</code></a></div>
+              <p><span class="l-ru">Выгрузить скрипт и добавить <code>-</code> в начало имени его файла.</span><span class="l-en">Unload the script and prefix its filename with <code>-</code>.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc disable "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-ids"><code>/sc ids</code></a></div>
+              <p><span class="l-ru">Показать зарегистрированные ID предметов и блоков.</span><span class="l-en">List registered item and block IDs.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc ids"><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-give"><code>/sc give &lt;players&gt; &lt;id&gt; [count]</code></a></div>
+              <p><span class="l-ru">Выдать предмет или блок. Для себя укажите <code>@s</code>. Количество от 1 до 2304, по умолчанию 1.</span><span class="l-en">Give an item or block. Use <code>@s</code> for yourself. The count ranges from 1 to 2304 and defaults to 1.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc give "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-summon"><code>/sc summon &lt;id&gt; [x y z]</code></a></div>
+              <p><span class="l-ru">Призвать сущность из <code>define entity</code>. Без координат она появится в точке выполнения команды.</span><span class="l-en">Summon a <code>define entity</code> mob at the supplied coordinates or at the command source.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc summon "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-summon"><code>/sc spawn &lt;id&gt; [x y z]</code></a></div>
+              <p><span class="l-ru">Другое имя команды <code>/sc summon</code> с теми же аргументами.</span><span class="l-en">Alias for <code>/sc summon</code> with the same arguments.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc spawn "><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-relight"><code>/sc relight [radius]</code></a></div>
+              <p><span class="l-ru">Пересчитать небесный и блочный свет в загруженных чанках. Радиус от 1 до 24 чанков, по умолчанию 8.</span><span class="l-en">Recalculate sky and block lighting in loaded chunks. Radius ranges from 1 to 24 chunks and defaults to 8.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc relight"><i data-guide-icon="copy"></i></button>
+            </div>
+            <div class="cmd-card">
+              <div class="cmd-sample"><a href="index.html#cmd-relight"><code>/sc relight all</code></a></div>
+              <p><span class="l-ru">Пересчитать свет во всех загруженных чанках текущего измерения.</span><span class="l-en">Recalculate lighting in all loaded chunks of the current dimension.</span></p>
+              <button class="guide-copy" type="button" data-copy-cmd="/sc relight all"><i data-guide-icon="copy"></i></button>
             </div>
           </div>
         </section>
 
-        <!-- 4. КОНФИГ V1.5.9 -->
         <section class="start-sec" id="config">
-          <div class="start-sec-head">
-            <div>
-              <h2><span class="l-ru">Конфигурация</span><span class="l-en">Configuration</span></h2>
-              <p>
-                <span class="l-ru">Файл <code>scriptcraft/config.toml</code> создаётся автоматически и подхватывает изменения на лету без перезапуска сервера. Полный справочник каждого ключа доступен в разделе <a href="index.html?cat=config">Конфиг →</a>.</span>
-                <span class="l-en"><code>scriptcraft/config.toml</code> is generated on first launch and hot-reloads automatically when saved. Every key is documented in the <a href="index.html?cat=config">Config reference →</a>.</span>
-              </p>
-            </div>
-          </div>
-
+          <h2><span class="l-ru">Конфигурация ScriptCraft</span><span class="l-en">Configure ScriptCraft</span></h2>
+          <p><span class="l-ru">После первого запуска откройте <code>scriptcraft/config.toml</code> в папке сервера или игры. Перед изменениями сохраните копию. Меняйте значения в существующих разделах, чтобы не создавать повторные заголовки.</span><span class="l-en">After first launch, open <code>scriptcraft/config.toml</code> in your server or game directory. Keep a backup. Change values in the existing sections to avoid duplicate headings.</span></p>
+          <p><span class="l-ru">Сервер проверяет изменения раз в 20 тиков. Чтобы применить настройки вручную и сразу увидеть ошибки, выполните <code>/sc reload config</code>.</span><span class="l-en">The server checks for changes every 20 ticks. To apply settings manually and see any errors, run <code>/sc reload config</code>.</span></p>
           <div class="guide-cfg-actions">
-            <button type="button" id="toggle-config"></button>
-            <a href="#config-file"><i data-guide-icon="file"></i>config.toml</a>
+            <button type="button" id="toggle-config"></button><a href="#config-file"><i data-guide-icon="file"></i><span class="l-ru">Файл по умолчанию</span><span class="l-en">Default file</span></a>
           </div>
           <div class="cfg-grid">
             <details class="cfg-box" open>
-              <summary><code>[general]</code> <span class="l-ru">— Ядро, лимиты и настоящие ID</span><span class="l-en">— Core, Limits &amp; Real IDs</span><i data-guide-icon="chevron-down"></i></summary>
-              <ul class="l-ru">
-                <li><code>commandOverridePriority = "high"</code> — команды из скриптов (например <code>command /gamemode:</code>) приоритетнее ванильных и модовых команд (оригинал доступен через <code>/minecraft:&lt;имя&gt;</code>).</li>
-                <li><code>useLegacySlotPool = false</code> — регистрирует настоящие <code>modid:item</code> и <code>modid:block</code> ID (видны в F3, <code>/give</code>, JEI) с синхронизацией при входе и горячим <code>/sc reload</code>.</li>
-                <li><code>enableTemporaryVariables = true</code> — переменные <code>{-temp}</code> живут только в RAM и очищаются при рестарте.</li>
-                <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — защита TPS сервера от бесконечных циклов.</li>
-              </ul>
-              <ul class="l-en">
-                <li><code>commandOverridePriority = "high"</code> — ScriptCraft commands (e.g. <code>command /gamemode:</code>) take priority over conflicting vanilla/modded commands (original remains at <code>/minecraft:&lt;name&gt;</code>).</li>
-                <li><code>useLegacySlotPool = false</code> — registers real <code>modid:item</code> &amp; <code>modid:block</code> Forge IDs (visible in F3, <code>/give</code>, JEI) with login sync and hot <code>/sc reload</code>.</li>
-                <li><code>enableTemporaryVariables = true</code> — <code>{-temp}</code> variables stay in RAM only.</li>
-                <li><code>maxScriptSteps</code> / <code>maxScriptMillis</code> — built-in 20 TPS runaway script protection.</li>
+              <summary><code>[general]</code><span class="l-ru">Язык, переменные и скрипты</span><span class="l-en">Language, variables and scripts</span><i data-guide-icon="chevron-down"></i></summary>
+              <ul>
+                <li><span class="l-ru">Укажите <code>language = "ru"</code> для русских сообщений мода или <code>"en"</code> для английских.</span><span class="l-en">Set <code>language = "ru"</code> for Russian mod messages or <code>"en"</code> for English.</span></li>
+                <li><span class="l-ru">При <code>enableTemporaryVariables = true</code> переменные с дефисом, например <code>{-round}</code>, исчезают после перезапуска. Для постоянных переменных задайте интервал сохранения в секундах и число копий через <code>variablesSaveIntervalSeconds</code> и <code>variableBackups</code>.</span><span class="l-en">With <code>enableTemporaryVariables = true</code>, a variable like <code>{-round}</code> is cleared on restart. Set <code>variablesSaveIntervalSeconds</code> and <code>variableBackups</code> to control how often persistent data is saved and how many backups are kept.</span></li>
+                <li><span class="l-ru">Параметры <code>maxScriptSteps</code> и <code>maxScriptMillis</code> ограничивают число действий и время одного синхронного запуска. <code>logScriptLoadTimes</code> включает замеры загрузки.</span><span class="l-en">Use <code>maxScriptSteps</code> and <code>maxScriptMillis</code> to limit steps and time per synchronous script run. <code>logScriptLoadTimes</code> logs loading times.</span></li>
+                <li><span class="l-ru">При <code>commandOverridePriority = "high"</code> команда скрипта может заменить одноимённую команду игры. Значение <code>"low"</code> оставляет исходную команду. <code>allowCommandEffects</code> управляет выполнением команд от консоли и от имени игрока.</span><span class="l-en">With <code>commandOverridePriority = "high"</code>, script commands can take priority over existing game commands. Use <code>"low"</code> to keep existing ones. <code>allowCommandEffects</code> controls console and player command execution.</span></li>
+                <li><span class="l-ru"><code>targetedPlayerRange</code> задаёт дальность поиска игрока под прицелом. <code>useLegacySlotPool = false</code> оставляет настоящие ID вида <code>modid:item</code>.</span><span class="l-en"><code>targetedPlayerRange</code> sets the targeting range. Keep <code>useLegacySlotPool = false</code> for native IDs like <code>modid:item</code>.</span></li>
               </ul>
             </details>
-
             <details class="cfg-box">
-              <summary><code>[resources]</code> <span class="l-ru">— Автосинхронизация ассетов</span><span class="l-en">— Automatic Asset Sync</span><i data-guide-icon="chevron-down"></i></summary>
-              <ul class="l-ru">
-                <li><code>syncResourcesToClients = true</code> — передаёт клиентам только новые или изменённые текстуры, модели, шрифты и <code>.ogg</code> звуки через канал мода; при входе очищает устаревший кэш чужих серверов, а при выходе с сервера автоматически выгружает заменённые <code>minecraft:</code> ресурсы обратно в обычные ванильные (сохраняя локальный кэш на диске для быстрого повторного входа).</li>
-                <li><code>disableVanillaResourcePackPrompt = true</code> — убирает лишнее ванильное окно «Установить ресурспак сервера?».</li>
-                <li><code>maxResourceSizeMb = 256</code> — лимит общего объёма синхронизируемых ассетов (1–2048 МБ; берётся с серверного <code>config.toml</code>, клиентам менять конфиг не нужно).</li>
-              </ul>
-              <ul class="l-en">
-                <li><code>syncResourcesToClients = true</code> — delta-syncs textures, 3D models, fonts, and <code>.ogg</code> audio into <code>scriptcraft/cache/</code>; prunes stale cache from other servers on join and automatically unloads overridden <code>minecraft:</code> assets back to vanilla on disconnect (while keeping disk cache intact for instant reconnect).</li>
-                <li><code>disableVanillaResourcePackPrompt = true</code> — suppresses redundant vanilla server resource-pack prompts.</li>
-                <li><code>maxResourceSizeMb = 256</code> — max total synced asset size cap (1–2048 MB; synced from the server's <code>config.toml</code> so clients never have to change it locally).</li>
+              <summary><code>[resources]</code><span class="l-ru">Ресурсы и кэш</span><span class="l-en">Resources and cache</span><i data-guide-icon="chevron-down"></i></summary>
+              <ul>
+                <li><span class="l-ru">При <code>syncResourcesToClients = true</code> сервер синхронизирует текстуры, модели, звуки и шрифты. Суммарный размер ограничен <code>maxResourceSizeMb</code>, размер пакета — <code>resourceChunkSizeKb</code>.</span><span class="l-en">With <code>syncResourcesToClients = true</code>, the server syncs textures, models, audio and fonts. Use <code>maxResourceSizeMb</code> for the total limit and <code>resourceChunkSizeKb</code> for packet size.</span></li>
+                <li><span class="l-ru"><code>resourceCacheMode</code> определяет хранение ресурсов. Режим <code>"encrypted"</code> сохраняет зашифрованные файлы, <code>"plain"</code> — обычные. В режиме <code>"memory"</code> кэш хранится в памяти до выхода и загружается заново при входе.</span><span class="l-en"><code>resourceCacheMode</code> controls client storage. Choose <code>"encrypted"</code> for encrypted files, <code>"plain"</code> for regular files or <code>"memory"</code> to discard the cache on disconnect and download it again on next join.</span></li>
+                <li><span class="l-ru">Для фонов и шрифтов экрана загрузки выставьте <a href="index.html#cfg-resource-priorities">приоритет скачивания</a> через контекстное меню проводника.</span><span class="l-en">Set the <a href="index.html#cfg-resource-priorities">download priority</a> of loading screen images and fonts from the Explorer context menu.</span></li>
               </ul>
             </details>
-
             <details class="cfg-box">
-              <summary><code>[effectCommands]</code> <span class="l-ru">— Эффекты из чата</span><span class="l-en">— Chat Effect Commands</span><i data-guide-icon="chevron-down"></i></summary>
-              <ul class="l-ru">
-                <li><code>enableEffectCommands = true</code> — включает выполнение строк скрипта прямо из чата по префиксу <code>effectCommandToken = "?"</code>.</li>
-                <li><code>effectCommandsRequireOp = true</code> — доступ только операторам (уровень 2) или по праву <code>scriptcraft.effectcommands</code> в LuckPerms.</li>
-              </ul>
-              <ul class="l-en">
-                <li><code>enableEffectCommands = true</code> — enables single-line script execution in chat using <code>effectCommandToken = "?"</code>.</li>
-                <li><code>effectCommandsRequireOp = true</code> — restricts access to OP level 2 or LuckPerms node <code>scriptcraft.effectcommands</code>.</li>
+              <summary><code>[effectCommands]</code><span class="l-ru">Эффект-команды</span><span class="l-en">Chat effects</span><i data-guide-icon="chevron-down"></i></summary>
+              <ul>
+                <li><span class="l-ru">Параметр <code>enableEffectCommands</code> включает запуск из чата. Префикс <code>effectCommandToken</code> по умолчанию равен <code>"?"</code>. Допускается от 1 до 8 символов, первый символ не может быть <code>/</code>.</span><span class="l-en"><code>enableEffectCommands</code> enables chat execution. The default <code>effectCommandToken</code> is <code>"?"</code>. Choose 1–8 characters, starting with anything except <code>/</code>.</span></li>
+                <li><span class="l-ru">Оставьте <code>effectCommandsRequireOp = true</code>. Доступ по умолчанию есть у операторов уровня 2 и игроков с правом <code>scriptcraft.effectcommands</code>. <a href="#effect-commands">Примеры в чате</a>.</span><span class="l-en">Keep <code>effectCommandsRequireOp = true</code>. Default access requires a level 2 operator or the <code>scriptcraft.effectcommands</code> permission. <a href="#effect-commands">See chat examples</a>.</span></li>
               </ul>
             </details>
-
             <details class="cfg-box">
-              <summary><code>[studio]</code> <span class="l-ru">— Совместная правка, история и профайлер</span><span class="l-en">— Live Edit, History &amp; Profiler</span><i data-guide-icon="chevron-down"></i></summary>
-              <ul class="l-ru">
-                <li><code>liveEdit = false</code> — при <code>true</code> включает отображение чужих курсоров, выделений и живого набора в Studio.</li>
-                <li><code>scriptHistoryEnabled = true</code> — автосохранение снимков перед каждым сохранением (хранение <code>scriptHistoryRetentionDays = 3</code> дня).</li>
-                <li><code>profilerEnabled = true</code> — включает серверный профайлер скриптов для вкладки Профайлер.</li>
-              </ul>
-              <ul class="l-en">
-                <li><code>liveEdit = false</code> — set to <code>true</code> to stream live peer cursors, selections, and typing in Studio.</li>
-                <li><code>scriptHistoryEnabled = true</code> — saves automatic version snapshots (kept for <code>scriptHistoryRetentionDays = 3</code> days).</li>
-                <li><code>profilerEnabled = true</code> — enables real-time server script profiling in Studio.</li>
+              <summary><code>[studio]</code><span class="l-ru">Доступ, история и профайлер</span><span class="l-en">Access, history and profiler</span><i data-guide-icon="chevron-down"></i></summary>
+              <ul>
+                <li><span class="l-ru"><code>requireOp</code> ограничивает доступ к Studio. <code>liveEdit</code> включает <a href="#live-edit">совместное редактирование</a>.</span><span class="l-en"><code>requireOp</code> restricts Studio access. <code>liveEdit</code> enables <a href="#live-edit">collaborative editing</a>.</span></li>
+                <li><span class="l-ru"><code>scriptHistoryEnabled</code> включает снимки скриптов. В <code>scriptHistoryRetentionDays</code> укажите срок хранения от 1 до 365 дней или 0 для бессрочного хранения.</span><span class="l-en"><code>scriptHistoryEnabled</code> enables script snapshots. Set <code>scriptHistoryRetentionDays</code> to 1–365 days or 0 to keep snapshots indefinitely.</span></li>
+                <li><span class="l-ru"><code>profilerEnabled</code> включает профайлер при запуске. Его можно переключить и в самой Studio.</span><span class="l-en"><code>profilerEnabled</code> enables the profiler on startup. You can also toggle it in Studio.</span></li>
               </ul>
             </details>
           </div>
-
           <div id="config-file">
             <pre data-lang="toml" data-title="scriptcraft/config.toml (v1.5.9)">
 [general]
-    # Язык сообщений мода: "en" или "ru"
     language = "en"
-    # Переменные на '-' ({-var}) хранятся только в памяти до перезапуска
     enableTemporaryVariables = true
-    # Интервал автосохранения постоянных переменных на диск (сек) и число бэкапов
     variablesSaveIntervalSeconds = 300
     variableBackups = 5
-    # Защита TPS: максимум шагов и миллисекунд на один синхронный запуск
     maxScriptSteps = 10000
     maxScriptMillis = 50
     logScriptLoadTimes = false
     allowCommandEffects = true
-    # Приоритет замены ванильных/модовых команд ("high" = команда скрипта важнее, "low" = не заменять)
     commandOverridePriority = "high"
     targetedPlayerRange = 50
-    # false = настоящие modid:item / modid:block ID с синхронизацией при входе и горячим /sc reload
     useLegacySlotPool = false
 
 [resources]
-    # Автоматическая раздача текстур, моделей и .ogg звуков клиентам
     syncResourcesToClients = true
-    # Скрывать лишнее ванильное окно запроса серверного ресурспака
     disableVanillaResourcePackPrompt = true
-    # Защита кэша у клиентов: "encrypted" (AES-256-GCM, по умолчанию), "memory" (только RAM) или "plain"
     resourceCacheMode = "encrypted"
     maxResourceSizeMb = 256
     resourceChunkSizeKb = 256
 
 [effectCommands]
-    # Выполнение эффект-команд и проверка выражений в чате через префикс "?"
     enableEffectCommands = true
     effectCommandToken = "?"
-    # true: только OP 2 или право scriptcraft.effectcommands (LuckPerms)
     effectCommandsRequireOp = true
 
 [studio]
-    # Совместное редактирование в реальном времени (курсоры и набор текста)
     liveEdit = false
-    # true: доступ к Studio у OP 2 или по праву scriptcraft.studio
     requireOp = true
-    # Автоматические снимки истории версий скриптов и срок их хранения (дней)
     scriptHistoryEnabled = true
     scriptHistoryRetentionDays = 3
-    # Серверный профайлер производительности скриптов в реальном времени
     profilerEnabled = true
 </pre>
           </div>
+          <a href="index.html?cat=config" class="guide-source"><span class="l-ru">Справочник параметров</span><span class="l-en">Configuration reference</span><i data-guide-icon="arrow-right"></i></a>
         </section>
-
         <footer class="guide-footer">
-          <h2><span class="l-ru">Что дальше</span><span class="l-en">Next steps</span></h2>
+          <h2><span class="l-ru">Что попробовать дальше</span><span class="l-en">Where to go next</span></h2>
           <div class="guide-next">
-            <a href="examples.html"><i data-guide-icon="code"></i><span class="l-ru">Готовые примеры</span><span class="l-en">Browse examples</span><i data-guide-icon="arrow-right"></i></a>
-            <a href="index.html"><i data-guide-icon="book"></i><span class="l-ru">Справочник синтаксиса</span><span class="l-en">Syntax reference</span><i data-guide-icon="arrow-right"></i></a>
-          </div>
-          <div class="guide-changelog">
-            <span class="l-ru"><a href="index.html?new=1.5.9"><b>Что нового в 1.5.9</b></a>
-              <a href="index.html#eff-rotation-body">Поворот yaw/pitch и выравнивание тела</a>
-              <a href="index.html#event-walk">Ходьба walk/moving</a>
-              <a href="index.html#cfg-resource-priorities">Приоритеты скачивания ресурсов</a>
-              <a href="index.html#studio-anim-editor">Апдейт 3D-редактора анимаций и динамический хитбокс</a>
-              <a href="index.html?new=1.5.7">Новинки 1.5.7</a></span>
-            <span class="l-en"><a href="index.html?new=1.5.9"><b>New in 1.5.9</b></a>
-              <a href="index.html#eff-rotation-body">Yaw/Pitch Setters &amp; Body Alignment</a>
-              <a href="index.html#event-walk">Walk/Moving Detection</a>
-              <a href="index.html#cfg-resource-priorities">Resource Download Priorities</a>
-              <a href="index.html#studio-anim-editor">3D Animation Editor &amp; Dynamic Hitbox</a>
-              <a href="index.html?new=1.5.7">1.5.7 Highlights</a></span>
+            <a href="examples.html"><i data-guide-icon="code"></i><span class="l-ru">Открыть готовые проекты</span><span class="l-en">Explore sample projects</span><i data-guide-icon="arrow-right"></i></a>
+            <a href="index.html"><i data-guide-icon="book"></i><span class="l-ru">Перейти к синтаксису</span><span class="l-en">Browse syntax</span><i data-guide-icon="arrow-right"></i></a>
           </div>
         </footer>
       </article>
@@ -518,13 +376,14 @@
     <img id="zoom-image" alt="">
   </dialog>
 
-  <script src="data/syntax.js?v=1.5.9-3"></script>
-  <script src="data/examples.js?v=1.5.9-3"></script>
-  <script src="data/code_i18n.js?v=1.5.9-3"></script>
-  <script src="assets/app.js?v=1.5.9-3"></script>
-  <script src="assets/search_ai.js?v=1.5.9-3"></script>
-  <script src="assets/shell.js?v=1.5.9-3"></script>
-  <script src="assets/guide.js?v=1.5.9-3"></script>
+  <script src="data/syntax.js?v=1.5.9-4"></script>
+  <script src="data/examples.js?v=1.5.9-4"></script>
+  <script src="data/code_i18n.js?v=1.5.9-4"></script>
+  <script src="assets/app.js?v=1.5.9-4"></script>
+  <script src="assets/search_ai.js?v=1.5.9-4"></script>
+  <script src="assets/shell.js?v=1.5.9-4"></script>
+  <script src="assets/guide.js?v=1.5.9-4"></script>
+  <script src="assets/effect-commands.js?v=1.5.9-4"></script>
 </body>
 
 </html>

@@ -76,12 +76,21 @@
     });
     if (viewer.open) showImage();
   }
+  const cover = byId('guide-cover');
+  let openedFrom = null;
+  function openViewer(trigger) {
+    openedFrom = trigger;
+    showImage();
+    viewer.showModal();
+  }
+  cover.addEventListener('click', () => {
+    selectTab(0);
+    openViewer(cover);
+  });
   tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => selectTab(i));
-    panels[i].querySelector('[data-zoom]').addEventListener('click', () => {
-      showImage();
-      viewer.showModal();
-    });
+    const trigger = panels[i].querySelector('[data-zoom]');
+    trigger.addEventListener('click', () => openViewer(trigger));
   });
   function moveTab(event) {
     const destinations = { ArrowLeft: selected - 1, ArrowRight: selected + 1, Home: 0, End: tabs.length - 1 };
@@ -98,7 +107,10 @@
     else if (action === 'previous') selectTab(selected - 1);
     else if (action === 'close' || event.target === viewer || event.target === largeImage) viewer.close();
   });
-  viewer.addEventListener('close', () => panels[selected].querySelector('[data-zoom]').focus({ preventScroll: true }));
+  viewer.addEventListener('close', () => {
+    const target = openedFrom === cover ? cover : panels[selected].querySelector('[data-zoom]');
+    target.focus({ preventScroll: true });
+  });
 
   const commands = all('#guide-commands .cmd-card');
   const filter = byId('command-filter');
@@ -114,22 +126,11 @@
     byId('cmd-count').textContent = visible + ' / ' + commands.length;
   }
   filter.addEventListener('input', filterCommands);
-  // Keep both the source build commands and the chat examples ready to paste.
-  all('.callout-banner code').forEach(sample => {
-    if (!/^(?:\.\\gradlew|\.\/gradlew|\?.)/.test(sample.textContent)) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'sample-copy';
-    button.dataset.copyCmd = button.textContent = sample.textContent;
-    button.insertAdjacentHTML('beforeend', SC.icon('copy', 12));
-    sample.replaceWith(button);
-  });
   const copyButtons = all('[data-copy-cmd]');
   copyButtons.forEach(button => {
     let timeout;
-    const size = button.classList.contains('sample-copy') ? 12 : 16;
     const setIcon = name => {
-      button.querySelector('svg').outerHTML = SC.icon(name, size);
+      button.innerHTML = SC.icon(name, 16);
     };
     button.addEventListener('click', async () => {
       const ok = await SC.copy(button.dataset.copyCmd);

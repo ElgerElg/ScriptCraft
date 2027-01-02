@@ -735,17 +735,45 @@
    * Настоящий композиционный генератор .sc кода по описанию на RU/EN + память диалога
    * ========================================================================== */
   var AI_CONF_KEY = "sc-ai-config";
-  var aiSession = { lastSpec: null, lastQuestion: "" };
+  var aiSession = {};
 
-  function loadAiConfig() {
+  const engines = {
+    builtin: { model: "", endpoint: "" },
+    ollama: { model: "qwen2.5-coder:3b", endpoint: "http://localhost:11434/v1/chat/completions" },
+    openai: { model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions" },
+    gemini: { model: "gemini-2.5-flash", endpoint: "" }
+  };
+  let activeConfig;
+  function validEndpoint(value, localOnly) {
     try {
-      var raw = localStorage.getItem(AI_CONF_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) { /* ignore */ }
-    return { provider: "builtin", apiKey: "", endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" };
+      const url = new URL(value);
+      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+      return !url.username && !url.password && !url.search && !url.hash &&
+        (local ? /^https?:$/.test(url.protocol) : !localOnly && url.protocol === "https:");
+    } catch { return false; }
+  }
+  function needsKey(cfg) {
+    return cfg.provider === "gemini" || (cfg.provider === "openai" && !validEndpoint(cfg.endpoint, true));
+  }
+  function configFor(provider, model, endpoint) {
+    if (!Object.hasOwn(engines, provider)) provider = "builtin";
+    const defaults = engines[provider];
+    return { provider, model: model || defaults.model, apiKey: "",
+      endpoint: provider === "openai" && validEndpoint(endpoint) ? endpoint : defaults.endpoint };
+  }
+  function loadAiConfig() {
+    if (activeConfig) return activeConfig;
+    let cfg = {};
+    try { cfg = JSON.parse(localStorage.getItem(AI_CONF_KEY)) || {}; } catch { /* private browsing */ }
+    activeConfig = configFor(cfg.provider, cfg.model, cfg.endpoint);
+    // Do not reuse a key persisted by a previous version.
+    if (needsKey(activeConfig)) activeConfig = configFor("builtin");
+    return activeConfig;
   }
   function saveAiConfig(cfg) {
-    try { localStorage.setItem(AI_CONF_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ }
+    activeConfig = cfg;
+    const { provider, model, endpoint } = cfg;
+    try { localStorage.setItem(AI_CONF_KEY, JSON.stringify({ provider, model, endpoint })); } catch { /* in memory */ }
   }
 
   // Словари сущностей Minecraft для точного понимания русских запросов
@@ -828,6 +856,7 @@
   var CMD_SLUG_GUESS = [
     [/магазин|шоп|купить|shop|store/, "shop"],
     [/кит|набор|стартов|kit/, "kit"],
+    [/меч|sword/, "sword"],
     [/спавн|лобби|spawn|hub|lobby/, "spawn"],
     [/хил|вылеч|лечен|heal/, "heal"],
     [/корм|еда| голод|feed/, "feed"],
@@ -889,8 +918,8 @@
 
   // Извлекает структурированную спецификацию скрипта из естественного текста (и умеет дополнять прошлый ответ!)
   function parseScriptIntent(rawQuestion, prevSpec) {
-    var q = norm(rawQuestion);
-    var isFollowUp = prevSpec && /^(а\s+|и\s+|еще\s+|теперь\s+|добавь|убери|измени|сделай\s+тут|пусть\s+еще|также|also\s+|and\s+|add\s+|now\s+|make\s+it)/.test(q);
+    var q = norm(rawQuestion.replace(/["«][^"»\r\n]+["»]/g, " ")).trim();
+    var isFollowUp = prevSpec && /^(а\s+|и\s+|еще\s+|теперь\s+|добавь|убери|удали|без\s+|измени|поменяй|remove\s+|without\s+|change\s+|сделай\s+(?:тут|кд|кулдаун)|пусть\s+еще|также|also\s+|and\s+|add\s+|now\s+|make\s+it)/.test(q);
 
     var spec = isFollowUp ? JSON.parse(JSON.stringify(prevSpec)) : {
       kind: null, // "define-item" | "define-block" | "define-entity" | "define-skin" | "gui" | "hud" | "script"
@@ -910,6 +939,20 @@
       explanations: []
     };
 
+    // При уточнении редактируем предыдущий ответ, а не добавляем ещё одно действие.
+    if (isFollowUp && /^(?:а |и |теперь |now )?(?:убери|удали|без |remove |without )/.test(q)) {
+      if (/кд|кулдаун|откат|cooldown/.test(q)) spec.cooldown = null;
+      if (/прав[ао]|permission/.test(q)) spec.permission = null;
+      var remove = [
+        [/звук|sound/, /^play sound /], [/частиц|партикл|particle/, /^spawn particle /],
+        [/титул|титл|title/, /^send title /], [/сообщени|message/, /^send "/],
+        [/эффект|effect/, /^give player effect /]
+      ];
+      spec.actions = spec.actions.filter(function (action) {
+        return !remove.some(function (rule) { return rule[0].test(q) && rule[1].test(action); });
+      });
+      return spec;
+    }
     var quotes = extractQuotes(rawQuestion);
     var url = extractUrl(rawQuestion);
     var dur = extractDurationFromText(q);
@@ -926,7 +969,7 @@
         spec.kind = "define-entity";
       } else if (/\bdefine\s+skin\b|(пресет\s+скин)/.test(q)) {
         spec.kind = "define-skin";
-      } else if (/(гуи|меню|экран|окно|магазин[а-я]*\s+с\s+кнопк|магазин[а-я]*\s+\/|gui|open\s+screen)/.test(q) && !/закрыт[а-я]*\s+меню|on\s+screen/.test(q)) {
+      } else if (/(гуи|меню|экран|окно|магазин[а-я]*\s+с\s+кнопк|магазин[а-я]*\s+\/|gui|\bmenu\b|open\s+screen)/.test(q) && !/закрыт[а-я]*\s+меню|on\s+screen/.test(q)) {
         spec.kind = "gui";
       } else if (/(хад|оверлей|\bhud\b|полоск[а-я]*\s+хп|полоск[а-я]*\s+здоров|интерфейс\s+на\s+экран)/.test(q)) {
         spec.kind = "hud";
@@ -934,12 +977,16 @@
     }
 
     // 2. Определение команды или ивента (триггера)
+    var embedded = mentionedEvent(q);
+    if (embedded && /^on [a-z ]+:$/.test(embedded.form) && !/^on (?:load|unload|server )/.test(embedded.form)) {
+      spec.trigger = embedded.form;
+    }
     var slashMatch = rawQuestion.match(/(?:^|\s)\/([a-zA-Z0-9_-]{1,24})/);
     var namedCmdMatch = q.match(/команд[ауеы]\s+([a-z0-9_-]{2,20})|command\s+([a-z0-9_-]{2,20})/);
-    if (slashMatch && slashMatch[1] !== "sc" && slashMatch[1] !== "scriptcraft") {
+    if (spec.trigger !== "on command:" && slashMatch && slashMatch[1] !== "sc" && slashMatch[1] !== "scriptcraft") {
       spec.cmdName = slashMatch[1].toLowerCase();
       spec.trigger = "command";
-    } else if (namedCmdMatch) {
+    } else if (spec.trigger !== "on command:" && namedCmdMatch) {
       spec.cmdName = (namedCmdMatch[1] || namedCmdMatch[2]).toLowerCase();
       spec.trigger = "command";
     } else if (!spec.trigger && /(команд[ауеы]|по\s+команде|\bcommand\b)/.test(q)) {
@@ -968,20 +1015,20 @@
       else if (/пкм.*нпс|клик.*нпс|npc\s+click/.test(q)) spec.trigger = "on npc click:";
       else if (/пкм|прав[а-я]*\s+клик|клик[а-я]*\s+прав|right\s*click/.test(q)) spec.trigger = "on right click:";
       else if (/(?:при\s+|когда\s+)?(?:удар[а-я]*|атак[а-я]*|бьет)|on\s+attack/.test(q)) spec.trigger = "on attack:";
-      else if (/слома[а-я]*|лома[а-я]*\s+блок|вскоп[а-я]*|копа[а-я]*|разруш[а-я]*|on\s+break/.test(q)) spec.trigger = "on break:";
-      else if (/постав[а-я]*\s+блок|установ[а-я]*\s+блок|строит|on\s+place/.test(q)) spec.trigger = "on place:";
+      else if (/слома[а-я]*|лома[а-я]*\s+блок|вскоп[а-я]*|копа[а-я]*|разруш[а-я]*|breaking\s+blocks|on\s+break/.test(q)) spec.trigger = "on break:";
+      else if (/постав[а-я]*\s+блок|установ[а-я]*\s+блок|(?:^|\s)строит|on\s+place/.test(q)) spec.trigger = "on place:";
       else if (/выброс[а-я]*|дропну[а-я]*|выкину[а-я]*|on\s+drop/.test(q)) spec.trigger = "on drop:";
       else if (/подобра[а-я]*|подня[а-я]*\s+предмет|on\s+pickup/.test(q)) spec.trigger = "on pickup:";
       else if (/съел|выпил|скушал|on\s+consume/.test(q)) spec.trigger = "on consume:";
-      else if (/писа[а-я]*\s+в\s+чат|сообщен[а-я]*\s+в\s+чат|фильтр\s+чат|on\s+chat/.test(q)) spec.trigger = "on chat:";
-      else if (/прыж[а-я]*|прыгну[а-я]*|двойн[а-я]*\s+прыж|on\s+jump/.test(q)) spec.trigger = "on jump:";
+      else if (/писа[а-я]*\s+в\s+чат|фильтр\s+чат|on\s+chat/.test(q)) spec.trigger = "on chat:";
+      else if (/прыж[а-я]*|прыгну[а-я]*|двойн[а-я]*\s+прыж|прыга[а-я]*|\bjump(?:ing)?\b/.test(q)) spec.trigger = "on jump:";
       else if (/присед[а-я]*|нажа[а-я]*\s+шифт|on\s+sneak/.test(q)) spec.trigger = "on sneak:";
-      else if (/побежа[а-я]*|спринт|on\s+sprint/.test(q)) spec.trigger = "on sprint:";
+      else if (/побежа[а-я]*|спринт|бегать|\bsprint(?:ing)?\b/.test(q)) spec.trigger = "on sprint:";
       else if (/смен[а-я]*\s+мир|перешел\s+в\s+мир|world\s+change/.test(q)) spec.trigger = "on world change:";
       else if (/смен[а-я]*\s+режим|смен[а-я]*\s+гм|gamemode\s+change/.test(q)) spec.trigger = "on gamemode change:";
-      else if (/нажа[а-я]*\s+клавиш[а-я]*\s+([a-z0-9])|key\s+([a-z0-9])\b/.test(q)) {
-        var km = q.match(/нажа[а-я]*\s+клавиш[а-я]*\s+([a-z0-9])|key\s+([a-z0-9])\b/);
-        spec.trigger = "on key " + (km[1] || km[2]) + ":";
+      else if (/(?:нажа[а-я]*\s+(?:на\s+)?клавиш[а-я]*|key)\s+(space|enter|f[1-9][0-2]?|[a-z0-9])\b/.test(q)) {
+        var km = q.match(/(?:нажа[а-я]*\s+(?:на\s+)?клавиш[а-я]*|key)\s+(space|enter|f[1-9][0-2]?|[a-z0-9])\b/);
+        spec.trigger = "on key " + km[1] + ":";
       } else if (/откры[а-я]*\s+(инвентар|сундук|наковальн|печк|верстак)|on\s+open/.test(q)) {
         var menuM = /сундук|chest/.test(q) ? "chest" : (/наковальн|anvil/.test(q) ? "anvil" : "inventory");
         spec.trigger = "on open " + menuM + ":";
@@ -998,6 +1045,21 @@
         foundItems.push({ id: pair[1], count: im[1] ? parseInt(im[1], 10) : 1 });
       }
     });
+    var explicitGive = q.match(/\bgive player ([a-z][a-z_0-9:-]*) (\d+)\b/);
+    if (explicitGive) foundItems = [{id: explicitGive[1], count: +explicitGive[2]}];
+    if (!foundItems.some(function (it) { return /_sword$/.test(it.id); }) && hasWord(q, "меч[а-я]*|swords?")) {
+      foundItems.push({ id: "iron_sword", count: 1 });
+    }
+    foundItems = foundItems.filter(function (it) {
+      return !foundItems.some(function (other) {
+        return other.id.endsWith("_" + it.id) || (it.id === "stick" && other.id === "blaze_rod");
+      });
+    });
+    if (spec.kind === "gui") {
+      spec.shop = spec.shop || /магазин|покупк|купить|shop|buy/.test(q);
+      if (foundItems.length) spec.product = foundItems[0];
+    }
+    if (spec.kind === "hud") spec.ring = spec.ring || /кольц|круг|ring|radial/.test(q);
     var foundEffects = [];
     EFFECT_DICT.forEach(function (pair) {
       var efRe = new RegExp(pair[0].source.replace(/\\w\*/g, "[а-яa-z]*"));
@@ -1013,7 +1075,7 @@
     if (permMatch) spec.permission = permMatch[1];
     else if (hasWord(q, "вип|vip")) spec.permission = "server.vip";
 
-    if (/не\s+оп|не\s+админ|кроме\s+(?:оп|админ|оператор)|not\s+op/.test(q)) spec.opCheck = "not_op";
+    if (/не\s+оп|не\s+админ|кроме\s+(?:оп|админ|оператор)|unless\s+op|not\s+op/.test(q)) spec.opCheck = "not_op";
     else if (/только\s+(?:оп|админ|оператор)|если\s+(?:оп|админ)|is\s+op/.test(q)) spec.opCheck = "op";
 
     if (/(?:держ[а-я]*|в\s+руке|палкой|мечом|стержнем|holding|with\s+a\s+)/.test(q) && foundItems.length && !/выда[а-я]*|дать|give/.test(q)) {
@@ -1029,21 +1091,24 @@
       spec.cooldown = cdDur || dur || { val: 5, unit: "seconds" };
     }
 
-    var priceM = q.match(/(?:за|цена|стоимост[а-я]*|снять|списа[а-я]*)\s+(\d+)\s*(?:монет|рубл|доллар|очк|баланс|coins?|money)/);
+    var priceM = q.match(/(?:за|for|цена|стоимост[а-я]*|снять|списа[а-я]*)\s+(\d+)\s*(?:монет|рубл|доллар|очк|баланс|coins?|money)/);
     if (priceM) spec.priceCoins = parseInt(priceM[1], 10);
 
-    if (/запрет[а-я]*|отмен[а-я]*|нельзя|блокир[а-я]*\s+(?:урон|ломан|установ|чат|выброс|инвентар)|cancel\s+event/.test(q)) {
+    if (/запрет[а-я]*|отмен[а-я]*|нельзя|блокир[а-я]*\s+(?:урон|ломан|установ|чат|выброс|инвентар|спринт|бег|прыж)|prevent|disable|forbid|\bcancel\b/.test(q)) {
       spec.cancelEvent = true;
     }
 
+    if (spec.cancelEvent && /стамин|вынослив|stamina/.test(q) && /нет|ноль|нул|(?:^|\D)0(?:\D|$)|empty|zero|\bno\b/.test(q)) {
+      spec.staminaEmpty = true;
+    }
     // 4. Извлечение цепочки действий (Actions)
     var newActions = [];
     var ru = SC.lang === "ru";
 
     // Выдача предметов
-    if (foundItems.length && /(?:выда|дать|давать|получа|набор|кит|give)/.test(q)) {
+    if (foundItems.length && /(?:выда|дать|дай|давать|получа|набор|кит|give|\bkit\b)/.test(q)) {
       foundItems.forEach(function (it) {
-        newActions.push("give player " + it.count + " " + it.id);
+        newActions.push("give player " + it.id + " " + it.count);
       });
     }
 
@@ -1059,7 +1124,7 @@
     }
 
     // Лечение / голод / урон
-    if (/вылеч[а-я]*|похил[а-я]*|восстанов[а-я]*\s+(?:хп|здоров)/.test(q) || hasWord(q, "хил|heal")) {
+    if (/лечить|вылеч[а-я]*|похил[а-я]*|восстанов[а-я]*\s+(?:хп|здоров)/.test(q) || hasWord(q, "хил|heal")) {
       var healAmt = q.match(/(?:на|by)\s+(\d+)\s*(?:хп|серд|hp)?/);
       newActions.push(healAmt ? ("heal player by " + healAmt[1]) : "heal player");
     }
@@ -1092,7 +1157,7 @@
     }
 
     // Монеты / переменные / статистика
-    var addCoinsM = q.match(/(?:дава[а-я]*|начисл[а-я]*|добав[а-я]*|плюс|\+)\s*(\d+)\s*(?:монет|очк|баланс|coins?|money)/);
+    var addCoinsM = q.match(/(?:дай|выда[а-я]*|give|add|дава[а-я]*|начисл[а-я]*|добав[а-я]*|плюс|\+)\s*(\d+)\s*(?:монет|очк|баланс|coins?|money)/);
     if (addCoinsM) newActions.push("add " + addCoinsM[1] + " to {coins::%player%}");
     var remCoinsM = q.match(/(?:снима[а-я]*|отним[а-я]*|штраф|минус)\s*(\d+)\s*(?:монет|очк|баланс|coins?|money)/);
     if (remCoinsM && !spec.priceCoins) newActions.push("remove " + remCoinsM[1] + " from {coins::%player%}");
@@ -1148,7 +1213,7 @@
     }
 
     // Сообщения: титул, экшенбар, тост, броадкаст или чат
-    var customMsg = quotes.find(function (s) { return s.indexOf("http") !== 0 && s.indexOf(".") < 0; });
+    var customMsg = quotes.find(function (s) { return s.indexOf("http") !== 0 && s !== spec.permission && s !== spec.worldFilter; });
     if (/титул|титл|\btitle\b/.test(q)) {
       newActions.push('send title "' + (customMsg || (ru ? "&b&lДобро пожаловать!" : "&b&lWelcome!")) + '" with subtitle "' + (ru ? "&7Приятной игры, %player%" : "&7Enjoy your stay, %player%") + '" to player');
     } else if (/экшен\s*бар|над\s+хотбар|action\s*bar/.test(q)) {
@@ -1158,12 +1223,12 @@
       newActions.push('send action bar "' + (customMsg || abDefault) + '" to player');
     } else if (/тост|уведомлен[а-я]*\s+сверху|\btoast\b/.test(q)) {
       newActions.push('send toast "' + (customMsg || (ru ? "&aЗадание выполнено!" : "&aQuest completed!")) + '" to player');
-    } else if (/всем\s+в\s+чат|объявлен[а-я]*|на\s+весь\s+сервер|broadcast/.test(q)) {
+    } else if (/всем\s+(?:сообщен|в\s+чат)|объявлен[а-я]*|на\s+весь\s+сервер|broadcast/.test(q)) {
       newActions.push('broadcast "' + (customMsg || (ru ? "&6[Сервер] &fИгрок &e%player% &fвыполнил действие!" : "&6[Server] &e%player% &ftriggered an event!")) + '"');
-    } else if (/сообщен[а-я]*|написа[а-я]*\s+(?:в\s+чат\s+)?|отправ[а-я]*\s+в\s+чат|добро\s+пожалова|\bsend\b/.test(q) || (!newActions.length && spec.cancelEvent)) {
+    } else if (/сообщен[а-я]*|написа[а-я]*\s+(?:в\s+чат\s+)?|отправ[а-я]*\s+в\s+чат|добро\s+пожалова|приветств|welcome|greet|\bmessage\b|\bsend\b/.test(q)) {
       var defMsg = spec.cancelEvent
         ? (ru ? "&cЭто действие здесь запрещено!" : "&cYou cannot do that here!")
-        : (/добро\s+пожалова|welcome/.test(q)
+        : (/добро\s+пожалова|приветств|welcome|greet/.test(q)
           ? (ru ? "&aДобро пожаловать на сервер, &e%player%&a!" : "&aWelcome to the server, &e%player%&a!")
           : (ru ? "&aГотово!" : "&aDone!"));
       newActions.push('send "' + (customMsg || defMsg) + '" to player');
@@ -1173,6 +1238,12 @@
       spec.mobFilter = foundMob;
     }
 
+    if (isFollowUp && /измени|поменяй|замени|change|replace/.test(q)) {
+      var type = function (a) { return (a.match(/^(?:play sound|spawn particle|send title|send action bar|send "|broadcast)/) || [])[0]; };
+      spec.actions = spec.actions.filter(function (a) {
+        return !type(a) || !newActions.some(function (next) { return type(a) === type(next); });
+      });
+    }
     newActions.forEach(function (a) {
       if (spec.actions.indexOf(a) < 0) spec.actions.push(a);
     });
@@ -1181,7 +1252,7 @@
     return meaningful ? spec : null;
   }
 
-  // Компилирует собранный AST-спецификатор в чистый, готовый к запуску .sc код!
+  // Собирает пример из выбранных условий и действий.
   function compileSpecToScript(spec) {
     var ru = SC.lang === "ru";
 
@@ -1224,77 +1295,34 @@
       };
     }
 
-    if (spec.kind === "gui") {
-      var price = spec.priceCoins || 100;
-      var cmd = spec.cmdName || "shop";
+    if (spec.kind === "gui" || spec.kind === "hud") {
+      var hud = spec.kind === "hud";
+      var cmd = spec.cmdName || (spec.shop ? "shop" : "menu");
+      var head = spec.trigger && spec.trigger !== "command" ? spec.trigger :
+        (hud && !spec.cmdName ? "on join or load or respawn:" : "command /" + cmd + ":");
+      var ui = [head];
+      if (spec.permission && head.startsWith("command")) ui.push("\tpermission: " + spec.permission);
+      if (hud) {
+        ui.push('\tcreate hud "stats" for player:',
+          '\t\tbar "hp" value health max max_health ' + (spec.ring ? 'direction ring at 12 12 size 48x48' : 'at 12 12 size 160x12') +
+          ' anchor top_left color #FF55DD88 background #AA101828 smooth trail');
+      } else {
+        var price = spec.priceCoins || 100;
+        var item = spec.product || {id: "diamond_sword", count: 1};
+        ui.push('\topen screen "Menu" to player:');
+        if (spec.shop) ui.push('\t\tbutton "' + (ru ? 'Купить ' : 'Buy ') + item.id + ' (' + price +
+          ')" at 0 -16 size 190x24 anchor center run BuyItem(player)');
+        ui.push('\t\tbutton "' + (ru ? "Закрыть" : "Close") + '" at 0 16 size 120x24 anchor center close');
+        if (spec.shop) ui.push('', 'function BuyItem(p: player):', '\tif {coins::%p%} >= ' + price + ':',
+          '\t\tremove ' + price + ' from {coins::%p%}', '\t\tgive p ' + item.id + ' ' + item.count,
+          '\telse:', '\t\tsend "' + (ru ? "&cНедостаточно монет" : "&cNot enough coins") + '" to p');
+      }
       return {
-        title: cmd + "_gui.sc",
-        lang: "sc",
-        summary: ru
-          ? "Собран готовый скрипт интерактивного GUI-меню (`open screen`) с NanoVG-подложкой, анимациями появления/наведения (`enter_anim`, `hover_anim`), балансом игрока и серверной функцией покупки `fn:buyItem()`:"
-          : "Built a complete interactive GUI menu (`open screen`) with a NanoVG panel, smooth enter/hover animations (`enter_anim`, `hover_anim`), live coin balance, and a server-side `fn:buyItem()` purchase function:",
-        code: (ru
-          ? "command /" + cmd + ":\n" +
-            "\topen screen \"&6✦ Магазин сервера\" to player:\n" +
-            "\t\tdesign: nanovg\n" +
-            "\t\tbox at 0, 0 size 260, 165 anchor center color #0F172AE6 radius 12 border #38BDF855 enter_anim \"zoom_in 220ms ease_out_back\"\n" +
-            "\t\ttext \"&b&lМАГАЗИН СНАРЯЖЕНИЯ\" at 0, -60 anchor center shadow\n" +
-            "\t\ttext \"&7Ваш баланс: &e%{coins::%player%}% монет\" at 0, -40 anchor center\n" +
-            "\t\tslot \"minecraft:diamond_sword\" at -75, -2 anchor center scale 1.4\n" +
-            "\t\tbutton \"&aКупить меч (&e" + price + " мон.&a)\" at 18, -2 size 150, 26 anchor center color #10B981 hover_anim \"lift\" run \"fn:buyItem()\"\n" +
-            "\t\tbutton \"&cЗакрыть\" at 0, 52 size 110, 24 anchor center color #334155 hover_anim \"scale\" close\n\n" +
-            "function buyItem():\n" +
-            "\tif {coins::%player%} >= " + price + ":\n" +
-            "\t\tremove " + price + " from {coins::%player%}\n" +
-            "\t\tgive player 1 diamond_sword\n" +
-            "\t\tplay sound entity.experience_orb.pickup to player\n" +
-            "\t\tsend \"&aПокупка успешно совершена!\" to player\n" +
-            "\t\texecute player command \"/" + cmd + "\"\n" +
-            "\telse:\n" +
-            "\t\tplay sound block.note_block.bass to player\n" +
-            "\t\tsend \"&cНедостаточно монет (нужно " + price + ")!\" to player"
-          : "command /" + cmd + ":\n" +
-            "\topen screen \"&6✦ Server Shop\" to player:\n" +
-            "\t\tdesign: nanovg\n" +
-            "\t\tbox at 0, 0 size 260, 165 anchor center color #0F172AE6 radius 12 border #38BDF855 enter_anim \"zoom_in 220ms ease_out_back\"\n" +
-            "\t\ttext \"&b&lGEAR SHOP\" at 0, -60 anchor center shadow\n" +
-            "\t\ttext \"&7Balance: &e%{coins::%player%}% coins\" at 0, -40 anchor center\n" +
-            "\t\tslot \"minecraft:diamond_sword\" at -75, -2 anchor center scale 1.4\n" +
-            "\t\tbutton \"&aBuy Sword (&e" + price + " coins&a)\" at 18, -2 size 150, 26 anchor center color #10B981 hover_anim \"lift\" run \"fn:buyItem()\"\n" +
-            "\t\tbutton \"&cClose\" at 0, 52 size 110, 24 anchor center color #334155 hover_anim \"scale\" close\n\n" +
-            "function buyItem():\n" +
-            "\tif {coins::%player%} >= " + price + ":\n" +
-            "\t\tremove " + price + " from {coins::%player%}\n" +
-            "\t\tgive player 1 diamond_sword\n" +
-            "\t\tplay sound entity.experience_orb.pickup to player\n" +
-            "\t\tsend \"&aPurchase successful!\" to player\n" +
-            "\t\texecute player command \"/" + cmd + "\"\n" +
-            "\telse:\n" +
-            "\t\tplay sound block.note_block.bass to player\n" +
-            "\t\tsend \"&cNot enough coins (need " + price + ")!\" to player")
-      };
-    }
-
-    if (spec.kind === "hud") {
-      return {
-        title: "player_hud.sc",
-        lang: "sc",
-        summary: ru
-          ? "Сгенерирован реактивный игровой оверлей `create hud` (внутри `on join or load:`, чтобы HUD сразу обновлялся и при входе игрока, и после `/sc reload`):"
-          : "Generated a reactive in-game `create hud` overlay (using `on join or load:` so it updates automatically both on join and after `/sc reload`):",
-        code: (ru
-          ? "on join or load:\n" +
-            "\tcreate hud \"player_stats\" for player:\n" +
-            "\t\tdesign: nanovg\n" +
-            "\t\tbox at 10, 10 size 176, 48 anchor top_left color #0F172ACC radius 9 border #38BDF844\n" +
-            "\t\ttext \"&f%player% &8· &e%{coins::%player%}% ⛃\" at 18, 16 anchor top_left shadow\n" +
-            "\t\tbar value \"%health of player%\" max \"%max health of player%\" at 18, 34 size 160, 12 anchor top_left color #EF4444 smooth"
-          : "on join or load:\n" +
-            "\tcreate hud \"player_stats\" for player:\n" +
-            "\t\tdesign: nanovg\n" +
-            "\t\tbox at 10, 10 size 176, 48 anchor top_left color #0F172ACC radius 9 border #38BDF844\n" +
-            "\t\ttext \"&f%player% &8· &e%{coins::%player%}% ⛃\" at 18, 16 anchor top_left shadow\n" +
-            "\t\tbar value \"%health of player%\" max \"%max health of player%\" at 18, 34 size 160, 12 anchor top_left color #EF4444 smooth")
+        title: (hud ? "player_hud" : cmd) + ".sc", lang: "sc", code: ui.join("\n"),
+        summary: hud
+          ? (ru ? "Шкала `hp` в HUD `stats` берёт здоровье и его максимум прямо у клиента." : "The `hp` bar in the `stats` HUD reads current and maximum health on the client.")
+          : (ru ? "Меню открывается через `" + head + "`." : "Open the menu with `" + head + "`.") +
+            (spec.shop ? (ru ? " Для покупки нужен баланс в `{coins::%player%}`." : " Purchases use the `{coins::%player%}` balance.") : "")
       };
     }
 
@@ -1353,8 +1381,18 @@
       indent += "\t";
     }
 
+    var timer = header.startsWith("every ");
+    var loop = timer && !spec.actions.every(function (a) { return /^broadcast /.test(a) && !a.includes("%player%"); });
+    if (loop) {
+      lines.push(indent + "loop all players:");
+      indent += "\t";
+    }
+    if (spec.staminaEmpty) {
+      lines.push(indent + 'if attribute "stamina" of player <= 0:');
+      indent += "\t";
+    }
     if (spec.worldFilter) {
-      lines.push(indent + 'if player\'s world is "' + spec.worldFilter + '":');
+      lines.push(indent + "if player is in world " + spec.worldFilter + ":");
       indent += "\t";
     }
     if (spec.opCheck === "not_op") {
@@ -1372,29 +1410,24 @@
       lines.push(indent + 'if %victim% is "' + spec.mobFilter + '":');
       indent += "\t";
     }
-    if (spec.priceCoins) {
-      lines.push(indent + "if {coins::%player%} < " + spec.priceCoins + ":");
-      lines.push(indent + '\tsend "' + (ru ? "&cНедостаточно монет (нужно " + spec.priceCoins + ")!" : "&cNot enough coins (need " + spec.priceCoins + ")!") + '" to player');
-      lines.push(indent + "\tstop");
-      lines.push(indent + "remove " + spec.priceCoins + " from {coins::%player%}");
-    }
-
+    if (spec.cancelEvent) lines.push(indent + "cancel event");
     var cdVar = "{-cd_" + (spec.cmdName || "act") + "::%player%}";
     if (spec.cooldown) {
       lines.push(indent + "if " + cdVar + " is set:");
       lines.push(indent + '\tsend action bar "' + (ru ? "&cПодождите перед повторным использованием!" : "&cPlease wait before using this again!") + '" to player');
       lines.push(indent + "\tstop");
-      lines.push(indent + "set " + cdVar + " to true");
     }
-
-    if (spec.cancelEvent) {
-      lines.push(indent + "cancel event");
+    if (spec.priceCoins) {
+      lines.push(indent + "if {coins::%player%} is not set:");
+      lines.push(indent + "\tset {coins::%player%} to 0");
+      lines.push(indent + "if {coins::%player%} < " + spec.priceCoins + ":");
+      lines.push(indent + '\tsend "' + (ru ? "&cНедостаточно монет (нужно " + spec.priceCoins + ")!" : "&cNot enough coins (need " + spec.priceCoins + ")!") + '" to player');
+      lines.push(indent + "\tstop");
+      lines.push(indent + "remove " + spec.priceCoins + " from {coins::%player%}");
     }
+    if (spec.cooldown) lines.push(indent + "set " + cdVar + " to true");
 
-    var acts = spec.actions.length
-      ? spec.actions
-      : [ru ? 'send "&aСкрипт сработал!" to player' : 'send "&aScript executed!" to player'];
-    acts.forEach(function (act) {
+    spec.actions.forEach(function (act) {
       act.split("\n").forEach(function (subLine, sIdx) {
         lines.push(indent + (sIdx > 0 ? subLine.replace(/^\t/, "") : subLine));
       });
@@ -1415,15 +1448,17 @@
     if (spec.cooldown) partsDesc.push(ru ? "персональный кулдаун `" + spec.cooldown.val + " " + spec.cooldown.unit + "` через временную переменную `{-cd...}`" : "per-player `" + spec.cooldown.val + " " + spec.cooldown.unit + "` cooldown");
     if (spec.cancelEvent) partsDesc.push(ru ? "отмену ванильного действия (`cancel event`)" : "`cancel event` guard");
 
-    var summary = ru
-      ? "Собрал под ваш запрос готовый `.sc` скрипт, объединяющий " + partsDesc.join(", ") + ". Вы можете скопировать его в Studio (`F3 + ~`) или написать ниже, что ещё добавить (например: *«добавь звук и партиклы»* или *«сделай кд 10 секунд»*):"
-      : "Synthesized a custom `.sc` script combining " + partsDesc.join(", ") + ". Paste it into Studio (`F3 + ~`) or reply below to refine it (e.g. *\"also add sound and particles\"*):";
+    var summary = (ru ? "В примере использую " : "This example uses ") + partsDesc.join(", ") + ".";
+    if (spec.staminaEmpty) summary += ru ? " Сначала объявите атрибут `stamina` с минимумом 0." : " Define the `stamina` attribute with a minimum of 0 first.";
+    if (spec.priceCoins) summary += ru ? " Баланс хранится в `{coins::%player%}`." : " The balance is stored in `{coins::%player%}`.";
 
     return {
       title: (spec.cmdName || "generated") + ".sc",
       lang: "sc",
       summary: summary,
-      code: lines.join("\n")
+      code: lines.map(function (line, i) {
+        return loop && i > 1 ? line.replace(/\bplayer\b(?!\.)/g, "loop-player") : line;
+      }).join("\n")
     };
   }
 
@@ -1436,128 +1471,259 @@
     return out;
   }
 
+  // Resolve references from the actual script, including actions kept across follow-ups.
+  function articleRefs(ids) {
+    var docs = DOCS.syntax.entries;
+    return Array.from(new Set(ids)).map(function (id) {
+      return docs.find(function (entry) { return entry.id === id; });
+    }).filter(Boolean);
+  }
+
+  function eventTopic(text) {
+    var clean = norm(text).trim().replace(/:$/, "");
+    if (/^on key(?: [a-z0-9]+)?$/.test(clean)) return "event-key";
+    if (/^on open [a-z]+$/.test(clean)) return "event-open";
+    var hit = DOCS.syntax.entries.find(function (entry) {
+      return entry.category === "events" && entry.syntax.some(function (form) {
+        return norm(form).replace(/:$/, "") === clean;
+      });
+    });
+    return hit && hit.id;
+  }
+
+  // Prefer the longest literal event name so "on move or turning around" does not become "on move".
+  function mentionedEvent(q) {
+    if (!/\bon /.test(q)) return null;
+    var best = null;
+    DOCS.syntax.entries.forEach(function (entry) {
+      if (entry.category !== "events") return;
+      entry.syntax.forEach(function (form) {
+        var phrase = norm(form).match(/^on [a-z ]+/);
+        if (!phrase) return;
+        var name = phrase[0].trim();
+        if ((!best || name.length > best.name.length) && hasWord(q, name)) best = {id: entry.id, name: name, form: form};
+      });
+    });
+    return best;
+  }
+
+  function scriptArticles(spec) {
+    var ids = [];
+    if (spec.kind === "hud") ids.push("hud-create", "hud-bar-sources", "hud-bar");
+    if (spec.kind === "gui") ids.push("eff-open-screen", "screen-button", spec.shop && "struct-function");
+    if (/^define-/.test(spec.kind)) ids.push(spec.kind === "define-entity" ? spec.kind : "struct-" + spec.kind);
+    if (spec.trigger === "command" || (!spec.kind && !spec.trigger)) ids.push("struct-command");
+    else if (/^every /.test(spec.trigger)) ids.push("struct-every");
+    else if (spec.trigger) ids.push(eventTopic(spec.trigger) || "event-" + spec.trigger.slice(3, -1).replace(/ /g, "-"));
+    if (spec.cancelEvent) ids.push("event-cancellation", "eff-cancel");
+    if (spec.staminaEmpty) ids.push("struct-define-attribute");
+    if (spec.worldFilter) ids.push("cond-world");
+    if (spec.permission) ids.push("cond-permission");
+    if (!spec.kind) {
+      var actions = [
+        [/^give player effect /, "eff-give-effect"], [/^give /, "eff-give-item"],
+        [/^send title /, "eff-title"], [/^send action bar /, "eff-actionbar"], [/^send /, "eff-send"],
+        [/^broadcast /, "eff-broadcast"], [/^heal /, "eff-heal"], [/^damage /, "eff-damage"], [/^feed /, "eff-feed"],
+        [/^play sound /, "eff-sound"], [/^spawn particle /, "eff-particle"], [/^spawn npc /, "eff-npc"],
+        [/^spawn geo /, "eff-geo-entity"], [/^spawn entity /, "eff-spawn-entity"], [/^push /, "eff-push"],
+        [/^shake /, "eff-camera"], [/^play cutscene /, "eff-camera-cutscene"], [/teleport player/, "eff-teleport"],
+        [/^set gamemode /, "eff-gamemode"], [/^set flying /, "eff-flying"], [/skin|^set cape /, "eff-player-skins"],
+        [/^add /, "eff-add-var"], [/^remove /, "eff-remove-var"]
+      ];
+      spec.actions.slice().reverse().forEach(function (line) {
+        var match = actions.find(function (pair) { return pair[0].test(line); });
+        if (match) ids.push(match[1]);
+      });
+      if (spec.cooldown) ids.splice(2, 0, "struct-wait", "expr-temp-variable");
+    }
+    return articleRefs(ids);
+  }
+
+  // Narrow requests which would otherwise be mistaken for a script action, e.g. /sc give.
+  function explicitTopic(q) {
+    if (/^(?:give player (?!effect\b)|give all players )/.test(q)) return "eff-give-item";
+    if (/^give player effect /.test(q)) return "eff-give-effect";
+    if (/^play sound /.test(q)) return "eff-sound";
+    if (/^(?:health|max health|food level) of player/.test(q)) return "expr-property";
+    var cmd = q.match(/(?:^|\s)\/(?:sc|script|scriptcraft)\b(?:\s+([a-z]+))?/);
+    if (cmd) return "cmd-" + (cmd[1] === "enable" ? "disable" : cmd[1] === "spawn" ? "summon" : cmd[1] || "help");
+    var key = DOCS.syntax.entries.find(function (e) {
+      if (e.category !== "config") return false;
+      var field = norm(e.syntax[0]).match(/^([a-z0-9]+)\s*=/);
+      return (field && hasWord(q, field[1])) || hasWord(q, norm(e.id.slice(4)).replace(/-/g, " "));
+    });
+    if (key) return key.id;
+    if (/liveedit|совместн|коллаборац|вместе.*(?:скрипт|студи)|live.edit|collaborat|co.edit/.test(q)) return "cfg-studioLiveEdit";
+    if (/эффект[ -]?команд|команд[а-я]* эффект|effect[ -]?command|(?:скрипт|строк[ау]).*из чата|^\?/.test(q)) return "cmd-effect-commands";
+    if (/открыть (?:студи|studio)|зайти в (?:студи|studio)|открывается студи|студи[яю]$|open (?:the )?studio|^studio$/.test(q)) return "cmd-journal";
+    if (/перезагруз.*скрипт|reload.*script/.test(q)) return "cmd-reload";
+    if (/худ|хад|\bhud\b/.test(q)) {
+      if (/ваниль|vanilla/.test(q)) return "hud-vanilla";
+      if (/скры|спрят|вернуть|показать элемент|(?:hide|show) (?:a |an )?(?:hud element|element|hud$)/.test(q)) return "hud-show-hide";
+      if (/обнов|динами|измен|поменя|update|dynamic|change|^set /.test(q)) {
+        return /текст|text/.test(q) ? "hud-set-text" : /bar|полоск|шкал/.test(q) ? "hud-set-bar" : "hud-dynamic";
+      }
+      if (/источник|источн|sources?|\bvalue\b/.test(q)) return "hud-bar-sources";
+    }
+    if (/(?:скры|закры|close|hide).*(?:меню|экран|menu|screen)/.test(q)) return "screen-dynamic";
+    if (/screen|экран/.test(q) && /обнов|динами|dynamic|update|измен/.test(q)) return "screen-dynamic";
+    if (/define attribute|атрибут|attributes?/.test(q) && !/отмен|запрет|cancel|prevent/.test(q)) return "struct-define-attribute";
+    if (/uncancel|^cancel event$|отмена событий/.test(q)) return "event-cancellation";
+    if (/^(?:что такое |what is )?(?:переменн|variables?)/.test(q)) return "expr-variable";
+    if (/(?:измен|задать|установить).*переменн|set (?:a )?variable/.test(q)) return "eff-set-var";
+    var placeholder = q.match(/^(?:(?:что такое|что значит|what is|explain) )?%([a-z_]+)%$/);
+    if (placeholder) return "ph-" + placeholder[1].replace(/_/g, "-");
+    return eventTopic(q);
+  }
+
+  function relatedExamples(refs) {
+    var data = DOCS.examples || [];
+    var ids = refs.slice(0, 2).map(function (entry) { return entry.id; });
+    return (data.items || data).filter(function (example) {
+      return (example.related || []).some(function (id) { return ids.includes(id); });
+    }).slice(0, 2);
+  }
+
+  function referenceAnswer(top) {
+    var desc = SC.tr(top.desc);
+    var short = desc.split(/\n+/)[0];
+    if (short.length > 640) short = short.slice(0, 625).replace(/[^.!?]+$/, "") || short.slice(0, 600) + "…";
+    var ph = extractPlaceholdersFromDesc(desc);
+    var lines = ["**" + SC.tr(top.name) + "**", short];
+    if (ph.length) lines.push(uiText("**Плейсхолдеры** ", "**Placeholders** ") +
+      ph.map(function (v) { return "`" + v + "`"; }).join(", "));
+    if (top.id !== "cmd-journal") top.syntax.slice(0, 3).forEach(function (s) {
+      lines.push("• `" + SC.localizeSyntax(s).split("\n")[0].trim() + "`");
+    });
+    var config = top.category === "config";
+    var command = top.category === "commands";
+    var refs = articleRefs([top.id].concat(top.related || [])).slice(0, 4);
+    return {
+      text: lines.join("\n"), code: SC.localizeCode(top.example),
+      codeTitle: config ? "scriptcraft/config.toml" : command ? uiText("В игре", "In game") : uiText("Пример из справочника", "Reference example"),
+      codeLang: config ? "toml" : command ? "text" : "sc",
+      refs: refs, exRefs: relatedExamples([top]),
+      guide: top.id === "cmd-journal" ? "studio" : top.id === "cmd-effect-commands" ? "effect-commands" :
+        top.id === "cfg-studioLiveEdit" ? "live-edit" : config ? "config" : command ? "commands" : null
+    };
+  }
+
   function generateSmartAnswer(question) {
     ensureIndex();
-    var ru = SC.lang === "ru";
-    var qNorm = norm(question);
-    var hits = SC.Search.searchEntries(question, { withScores: true }).slice(0, 5).map(function (h) { return h.entry; });
-    var exHits = SC.Search.searchExamples(question, 2);
-
-    // Проверяем: это вопрос «как устроено / какие плейсхолдеры / почему» ИЛИ запрос на написание скрипта?
-    var isPureReferenceQ = /^(почему|зачем|чем\s+отлич|какие\s+(?:есть\s+)?(?:плейсхолдер|переменн|опци|параметр|анимац|аргумент)|что\s+такое|что\s+делает|где\s+лежит|где\s+находит|why\s+|what\s+(?:placeholders|options|is|does)|difference\s+between)/.test(qNorm);
-
-    var spec = !isPureReferenceQ ? parseScriptIntent(question, aiSession.lastSpec) : null;
-
-    if (spec && (spec.kind || spec.trigger || spec.actions.length >= 1)) {
-      aiSession.lastSpec = spec;
-      aiSession.lastQuestion = question;
+    var q = norm(question).trim().replace(/[?!.]+$/, "");
+    var query = q.replace(/["«][^"»\r\n]+["»]/g, "");
+    var topic = explicitTopic(query);
+    if (!topic && /config\.toml|^конфиг|^config$/.test(query)) {
+      aiSession = {};
+      return {
+        text: uiText("Откройте `scriptcraft/config.toml`. Выберите раздел, измените параметр и сохраните файл. Чтобы явно перечитать конфигурацию, используйте `/sc reload config`.",
+          "Open `scriptcraft/config.toml`, edit a setting in its section and save. To reload the configuration explicitly, use `/sc reload config`."),
+        code: "", refs: articleRefs(["cmd-reload", "cfg-language", "cfg-studioLiveEdit", "cfg-enableEffectCommands"]), exRefs: [], guide: "config"
+      };
+    }
+    var spec = parseScriptIntent(question, aiSession.lastSpec);
+    var refs = spec ? scriptArticles(spec) : [];
+    var context = /^(?:а |и |теперь |and |what about )?(?:какие (?:есть )?|покажи |дай |show (?:me )?(?:an? )?)?(?:там |его |для него )?(?:плейсхолдеры|пример(?: кода)?|синтаксис|параметры|placeholders?|example|syntax|parameters?)$/.test(q);
+    var reference = /^(?:почему|зачем|объясни|что |где |какие |чем |why |what |where |explain |list )|плейсхолдер|placeholder|синтаксис|syntax|не работа|ошибк|doesn.t work|error/.test(q);
+    var condition = hasWord(q, "если|когда|при условии|if|unless|only when");
+    var unsafeCancel = spec && spec.cancelEvent && (!spec.trigger || !/^on /.test(spec.trigger) ||
+      (condition && !spec.opCheck && !spec.worldFilter && !spec.staminaEmpty && !spec.holdingItem && !spec.permission));
+    if (/установить (?:мод|скрипткрафт|scriptcraft)|с чего начать|первый скрипт|install scriptcraft|getting started|first script/.test(query)) {
+      aiSession = { topic: "event-join" };
+      return {
+        text: uiText("Положите JAR ScriptCraft в `mods/` на клиенте и сервере с Forge 47.x для Minecraft 1.20.1 и Java 17. В мире откройте Studio по `F3 + Ё`, создайте `hello.sc` и сохраните код. Выполните `/sc reload` и перезайдите, чтобы проверить приветствие.",
+          "Place the ScriptCraft JAR in `mods/` on both the client and server with Forge 47.x for Minecraft 1.20.1 and Java 17. Open Studio with F3 + grave accent, create `hello.sc` and save this code. Run `/sc reload` and rejoin to test it."),
+        code: uiText('on join:\n\tsend "Привет, %player%!" to player', 'on join:\n\tsend "Hello, %player%!" to player'),
+        codeTitle: "hello.sc", guide: "install", codeLang: "sc", refs: articleRefs(["cmd-journal", "cmd-reload", "event-join"]), exRefs: []
+      };
+    }
+    if (!topic && !context && !reference && !unsafeCancel && spec && (spec.kind || spec.cancelEvent || spec.actions.length)) {
       var compiled = compileSpecToScript(spec);
-      return {
-        text: compiled.summary,
-        code: compiled.code,
-        codeTitle: compiled.title,
-        codeLang: compiled.lang,
-        refs: hits.slice(0, 4),
-        exRefs: exHits
-      };
+      aiSession = { lastSpec: spec, topic: refs[0] && refs[0].id };
+      return { text: compiled.summary, code: compiled.code, codeTitle: compiled.title, codeLang: compiled.lang,
+        refs: refs.slice(0, 6), exRefs: relatedExamples(refs) };
     }
-
-    // Справочно-аналитический режим (объясняет точные варианты синтаксиса, плейсхолдеры и нюансы из базы знаний)
-    if (hits.length) {
-      var top = hits[0];
-      var phs = extractPlaceholdersFromDesc(SC.tr(top.desc));
-      var synVariants = top.syntax.slice(0, 4).map(function (s) {
-        return "• `" + SC.localizeSyntax(s).split("\n")[0] + "`";
-      }).join("\n");
-      var firstPara = SC.tr(top.desc).split(/\n+/)[0];
-      var phNote = phs.length
-        ? ("\n\n" + (ru ? "**Доступные плейсхолдеры:** " : "**Available placeholders:** ") + phs.map(function (p) { return "`" + p + "`"; }).join(", "))
-        : "";
-      var bodyText = "**" + SC.tr(top.name) + "** — " + firstPara + "\n\n" +
-        (ru ? "**Варианты записи:**\n" : "**Syntax forms:**\n") + synVariants + phNote;
-
-      return {
-        text: bodyText,
-        code: SC.localizeCode(top.example),
-        codeTitle: top.category === "config" ? "scriptcraft/config.toml" : (top.id.replace(/^[a-z]+-/, "") + ".sc"),
-        codeLang: top.category === "config" ? "toml" : "sc",
-        refs: hits.slice(0, 4),
-        exRefs: exHits
-      };
+    var event = mentionedEvent(query);
+    var top = articleRefs([topic || (context && aiSession.topic) || (event && event.id)])[0];
+    if (!top && spec && (spec.trigger || spec.kind)) top = refs[0];
+    if (!top) top = SC.Search.searchEntries(question, { withScores: true }).map(function (hit) { return hit.entry; })[0];
+    if (top) {
+      if (!context) aiSession = { topic: top.id };
+      if (unsafeCancel && !topic && !reference) {
+        return { text: uiText("Уточните событие и условие отмены. Без проверки `cancel event` заблокирует действие для всех, кто вызвал событие.",
+          "Specify the event and its condition. Without a guard, `cancel event` would block the action for everyone triggering the event."),
+          code: "", refs: articleRefs([top.id, "event-cancellation", "struct-if"]), exRefs: [] };
+      }
+      var answer = referenceAnswer(top);
+      if (top.id === "hud-show-hide" && /элемент|element/.test(query)) {
+        var id = extractQuotes(question)[0] || "hp";
+        answer.code = 'hide hud element "' + id + '" for player\nshow hud element "' + id + '" for player';
+        answer.codeTitle = uiText("Выберите одну строку для обработчика", "Use one line inside an event");
+      }
+      return answer;
     }
-
+    aiSession = {};
     return {
-      text: ru
-        ? "Опишите задачу чуть конкретнее — я умею собирать полноценные скрипты из нескольких условий и действий! Например:\n• *«при первом входе выдать железный меч, 16 хлеба и титул»*\n• *«запретить ломать блоки в мире lobby кроме оп»*\n• *«меню магазина /shop с покупкой меча за 100 монет»*\n• *«лкм палкой ифрита пускает партиклы огня со звуком и кд 5 сек»*"
-        : "Describe the mechanic you'd like to build — I can compose multi-step scripts from events, conditions, cooldowns, items, and UI! For example:\n• *\"on first join give iron sword, 16 bread and welcome title\"*\n• *\"prevent breaking blocks in world lobby unless op\"*\n• *\"/shop GUI menu buying diamond sword for 100 coins\"*\n• *\"left click with blaze rod spawns flame particles with 5s cooldown\"*",
-      code: "",
-      codeTitle: "",
-      codeLang: "sc",
-      refs: [],
-      exRefs: []
+      text: uiText("Укажите событие и действие или вставьте строку синтаксиса. Попробуйте «при первом входе выдать 16 хлеба» или «плейсхолдеры on kill».",
+        "Specify an event and action, or paste a syntax line. Try “on first join give 16 bread” or “on kill placeholders”."),
+      code: "", refs: [], exRefs: []
     };
   }
 
   // Опциональный внешний API (Gemini / OpenAI / Ollama) с подачей RAG-документации
-  function callExternalLlm(question, cfg) {
+  async function callExternalLlm(question, cfg, signal) {
     ensureIndex();
-    var hits = SC.Search.searchEntries(question, { withScores: true }).slice(0, 6).map(function (h) { return h.entry; });
-    var exHits = SC.Search.searchExamples(question, 2);
+    var topic = explicitTopic(norm(question).trim());
+    var spec = parseScriptIntent(question, null);
+    var matched = topic ? articleRefs([topic]) : spec ? scriptArticles(spec) : [];
+    var results = SC.Search.searchEntries(question, { withScores: true }).slice(0, 6).map(function (h) { return h.entry; });
+    var hits = Array.from(new Set(matched.concat(results))).slice(0, 6);
+    var exHits = relatedExamples(hits);
     var ragDocs = hits.map(function (e) {
       return "### " + SC.tr(e.name) + " (id: " + e.id + ")\nSyntax:\n" + e.syntax.join("\n") +
         "\nDescription: " + SC.tr(e.desc) + "\nExample:\n" + SC.localizeCode(e.example);
     }).join("\n\n---\n\n");
 
+    if (cfg.provider === "ollama") ragDocs = ragDocs.slice(0, 6500);
     var sysPrompt = "You are the official ScriptCraft v" + SC.ver() + " Assistant for Minecraft Forge 1.20.1.\n" +
       "ScriptCraft uses indentation-based Skript-like .sc syntax (tabs, NEVER JavaScript!). Strictly use ONLY the documented ScriptCraft constructs below.\n" +
-      "Reply concisely in " + (SC.lang === "ru" ? "Russian" : "English") + " with a complete ```sc code block.\n\n" + ragDocs;
+      "Answer in " + (SC.lang === "ru" ? "Russian" : "English") + ". For script requests include a complete ```sc block. " +
+      "For chat commands, settings or explanations use their documented format instead. Ask for missing details if the references are insufficient.\n\n" + ragDocs;
 
-    if (cfg.provider === "gemini") {
-      var gemUrl = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(cfg.model || "gemini-2.5-flash") + ":generateContent?key=" + encodeURIComponent(cfg.apiKey);
-      return fetch(gemUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: sysPrompt }] },
-          contents: [{ role: "user", parts: [{ text: question }] }]
-        })
-      }).then(function (r) { return r.json(); }).then(function (data) {
-        if (data.error) throw new Error(data.error.message || "Gemini API error");
-        var parts = (((data.candidates || [])[0] || {}).content || {}).parts;
-        return formatLlmResponse(parts && parts[0] ? parts[0].text : "", hits.slice(0, 4), exHits);
-      });
+    const headers = { "Content-Type": "application/json" };
+    const gemini = cfg.provider === "gemini";
+    let url = cfg.endpoint, body;
+    if (gemini) {
+      url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(cfg.model) + ":generateContent";
+      headers["x-goog-api-key"] = cfg.apiKey;
+      body = { system_instruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: "user", parts: [{ text: question }] }] };
+    } else {
+      if (cfg.apiKey) headers.Authorization = "Bearer " + cfg.apiKey;
+      body = { model: cfg.model, temperature: 0.2,
+        messages: [{ role: "system", content: sysPrompt }, { role: "user", content: question }] };
     }
-
-    var headers = { "Content-Type": "application/json" };
-    if (cfg.apiKey) headers.Authorization = "Bearer " + cfg.apiKey;
-    return fetch(cfg.endpoint || "https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: headers,
-      body: JSON.stringify({
-        model: cfg.model || "gpt-4o-mini",
-        messages: [{ role: "system", content: sysPrompt }, { role: "user", content: question }],
-        temperature: 0.25
-      })
-    }).then(function (r) { return r.json(); }).then(function (data) {
-      if (data.error) throw new Error(data.error.message || "API error");
-      var raw = (((data.choices || [])[0] || {}).message || {}).content || "";
-      return formatLlmResponse(raw, hits.slice(0, 4), exHits);
+    const response = await fetch(url, {
+      headers, method: "POST", body: JSON.stringify(body), signal, redirect: "error", credentials: "omit"
     });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    const raw = gemini
+      ? data.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text).join("\n")
+      : data.choices?.[0]?.message?.content;
+    if (!raw || !raw.trim()) throw new Error("Empty response");
+    return formatLlmResponse(raw, hits.slice(0, 4), exHits);
   }
 
-  function formatLlmResponse(rawMarkdown, refs, exRefs) {
-    var code = "";
-    var text = String(rawMarkdown || "").replace(/```(?:sc|skript|toml|yaml)?\s*\n([\s\S]*?)```/g, function (_, c) {
-      if (!code) code = c.trim();
-      return "";
-    }).trim();
+  function formatLlmResponse(raw, refs, exRefs) {
+    const match = /```([\w-]*)[ \t]*\r?\n([\s\S]*?)```/.exec(raw);
+    const lang = match && /^(toml|yaml|text)$/i.test(match[1]) ? match[1].toLowerCase() : "sc";
+    const text = match ? raw.replace(match[0], "").trim() : raw;
     return {
-      text: text || (SC.lang === "ru" ? "Готовый скрипт:" : "Generated script:"),
-      code: code,
-      codeTitle: "ai_script.sc",
-      codeLang: "sc",
-      refs: refs || [],
-      exRefs: exRefs || []
+      text: text || uiText("Ответ модели", "Model response"),
+      code: match ? match[2].trim() : "",
+      codeTitle: lang === "toml" ? "scriptcraft/config.toml" : lang === "sc" ? "ai_script.sc" : lang,
+      codeLang: lang, refs, exRefs
     };
   }
 
@@ -1573,6 +1739,14 @@
 
   function uiText(ruStr, enStr) {
     return SC.lang === "ru" ? ruStr : enStr;
+  }
+
+  let pendingRequest;
+  function cancelRequest() {
+    if (!pendingRequest) return;
+    pendingRequest.abort();
+    pendingRequest = null;
+    messagesEl.querySelector(".ai-wait")?.remove();
   }
 
   var modalEl = null, messagesEl = null, inputEl = null, settingsEl = null;
@@ -1601,21 +1775,20 @@
       '  </div>' +
       '  <div class="ai-settings" id="ai-settings" hidden>' +
       '    <div class="ai-cfg-row">' +
-      '      <label id="ai-lbl-mode"></label>' +
+      '      <label for="ai-provider" id="ai-lbl-mode"></label>' +
       '      <select id="ai-provider">' +
-      '        <option value="builtin">⚡ ScriptCraft Compositional Engine v3 (Offline / Instant)</option>' +
-      '        <option value="gemini">✦ Google Gemini API + RAG</option>' +
-      '        <option value="openai">◈ OpenAI / OpenRouter / Ollama + RAG</option>' +
+      '        <option value="builtin"></option><option value="ollama"></option>' +
+      '        <option value="gemini">Google Gemini API</option><option value="openai">OpenAI / OpenRouter</option>' +
       '      </select>' +
       '    </div>' +
       '    <div class="ai-cfg-ext" id="ai-cfg-ext" hidden>' +
-      '      <input type="text" id="ai-endpoint" placeholder="https://api.openai.com/v1/chat/completions">' +
+      '      <input type="url" id="ai-endpoint" aria-label="API URL" placeholder="https://api.openai.com/v1/chat/completions">' +
       '      <div class="ai-cfg-2col">' +
-      '        <input type="text" id="ai-model" placeholder="Model (e.g. gemini-2.5-flash / gpt-4o-mini)">' +
-      '        <input type="password" id="ai-key" placeholder="API Key (localStorage)">' +
+      '        <input type="text" id="ai-model" aria-label="Model">' +
+      '        <input type="password" id="ai-key" aria-label="API Key" autocomplete="off">' +
       '      </div>' +
-      '      <div class="ai-cfg-foot"><small id="ai-cfg-hint"></small><button type="button" class="btn primary" id="ai-cfg-save">OK</button></div>' +
       '    </div>' +
+      '    <div class="ai-cfg-foot"><small id="ai-cfg-hint"></small><button type="button" class="btn primary" id="ai-cfg-save"></button></div>' +
       '  </div>' +
       '  <div class="ai-body" id="ai-messages"></div>' +
       '  <form class="ai-foot" id="ai-form">' +
@@ -1635,31 +1808,52 @@
     var modInp = document.getElementById("ai-model");
     var keyInp = document.getElementById("ai-key");
 
-    var cfg = loadAiConfig();
-    provSel.value = cfg.provider || "builtin";
-    endInp.value = cfg.endpoint || "https://api.openai.com/v1/chat/completions";
-    modInp.value = cfg.model || (cfg.provider === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini");
-    keyInp.value = cfg.apiKey || "";
-
-    function syncExtVis() {
-      var p = provSel.value;
-      extBox.hidden = p === "builtin";
-      endInp.style.display = p === "openai" ? "" : "none";
-    }
-    syncExtVis();
-    provSel.addEventListener("change", function () {
-      syncExtVis();
-      saveAiConfig({ provider: provSel.value, endpoint: endInp.value.trim(), model: modInp.value.trim(), apiKey: keyInp.value.trim() });
+    function selectEngine(cfg) {
+      provSel.value = cfg.provider;
+      extBox.hidden = cfg.provider === "builtin";
+      endInp.hidden = cfg.provider !== "openai";
+      endInp.value = cfg.endpoint;
+      modInp.value = cfg.model;
+      keyInp.hidden = !["openai", "gemini"].includes(cfg.provider);
+      keyInp.value = cfg.apiKey;
       refreshAiLabels();
+    }
+    selectEngine(loadAiConfig());
+    provSel.addEventListener("change", function () { selectEngine(configFor(provSel.value)); });
+    endInp.addEventListener("input", function () { keyInp.value = ""; });
+    document.getElementById("ai-cfg-toggle").addEventListener("click", function () {
+      settingsEl.hidden = !settingsEl.hidden;
+      if (!settingsEl.hidden) { selectEngine(loadAiConfig()); provSel.focus(); }
+      else { keyInp.value = ""; inputEl.focus(); }
     });
-    document.getElementById("ai-cfg-toggle").addEventListener("click", function () { settingsEl.hidden = !settingsEl.hidden; });
     document.getElementById("ai-cfg-save").addEventListener("click", function () {
-      saveAiConfig({ provider: provSel.value, endpoint: endInp.value.trim(), model: modInp.value.trim(), apiKey: keyInp.value.trim() });
+      const provider = provSel.value;
+      const model = modInp.value.trim();
+      const endpoint = endInp.value.trim();
+      function problem(el, message) {
+        el.setCustomValidity(message);
+        el.reportValidity();
+        el.setCustomValidity("");
+      }
+      if (provider === "openai" && !validEndpoint(endpoint))
+        return problem(endInp, uiText("Укажите адрес HTTPS или localhost без параметров.", "Use HTTPS or localhost without query parameters."));
+      if (provider === "ollama" && /(?:-|:)cloud\b/i.test(model))
+        return problem(modInp, uiText("Выберите установленную локальную модель.", "Choose an installed local model."));
+      const cfg = configFor(provider, model, endpoint);
+      if (!keyInp.hidden) cfg.apiKey = keyInp.value.trim();
+      if (needsKey(cfg) && !cfg.apiKey)
+        return problem(keyInp, uiText("Введите ваш ключ API.", "Enter your API key."));
+      cancelRequest();
+      saveAiConfig(cfg);
+      keyInp.value = "";
       settingsEl.hidden = true;
       refreshAiLabels();
+      inputEl.focus();
     });
     document.getElementById("ai-reset-btn").addEventListener("click", function () {
-      aiSession.lastSpec = null;
+      cancelRequest();
+      settingsEl.hidden = true;
+      aiSession = {};
       messagesEl.innerHTML = "";
       showPrompts();
       inputEl.focus();
@@ -1673,6 +1867,8 @@
         var id = refLink.getAttribute("data-ai-jump");
         SC.AI.close();
         window.SC_JUMP_ENTRY(id, true);
+      } else if (ev.target.closest(".ai-ref-pill")) {
+        SC.AI.close();
       }
     });
 
@@ -1692,26 +1888,39 @@
     if (!modalEl) return;
     var cfg = loadAiConfig();
     document.getElementById("ai-title").textContent = uiText("Помощник ScriptCraft", "ScriptCraft assistant");
-    document.getElementById("ai-sub").textContent = cfg.provider === "builtin"
-      ? uiText("Локальный режим · генерация скриптов по шаблонам", "Local mode · template-based script generation")
-      : (cfg.provider.toUpperCase() + " + ScriptCraft RAG");
-    document.getElementById("ai-lbl-mode").textContent = uiText("Движок:", "Engine:");
-    document.getElementById("ai-cfg-hint").textContent = uiText(
-      "По умолчанию работает встроенный синтезатор (без ключей). При желании можно подключить Gemini / OpenAI / Ollama.",
-      "Built-in synthesizer works offline with zero keys. Optionally connect Gemini / OpenAI / Ollama."
-    );
+    const provider = document.getElementById("ai-provider");
+    const selected = provider.value;
+    const builtin = uiText("Встроенный · без сети", "Built-in · offline");
+    provider.querySelector('[value="builtin"]').textContent = builtin;
+    provider.querySelector('[value="ollama"]').textContent = uiText("Ollama · на этом устройстве", "Ollama · on this device");
+    document.getElementById("ai-sub").textContent = cfg.provider === "builtin" ? builtin :
+      (cfg.provider === "ollama" ? "Ollama" : cfg.provider === "gemini" ? "Gemini" : "API") + " · " + cfg.model;
+    document.getElementById("ai-lbl-mode").textContent = uiText("Режим", "Mode");
+    document.getElementById("ai-model").placeholder = uiText("Модель", "Model");
+    document.getElementById("ai-key").placeholder = uiText("Ваш ключ API", "Your API key");
+    document.getElementById("ai-cfg-save").textContent = uiText("Применить", "Apply");
+    document.getElementById("ai-reset-btn").title = uiText("Новый диалог", "New chat");
+    document.getElementById("ai-cfg-toggle").title = uiText("Настройки помощника", "Assistant settings");
+    document.getElementById("ai-cfg-hint").innerHTML = selected === "ollama" ?
+      uiText('Установите <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> и загрузите модель командой <code>ollama pull qwen2.5-coder:3b</code>. В переменных среды задайте <code>OLLAMA_ORIGINS=https://elgerelg.github.io</code> и перезапустите Ollama. Запрос и выдержки из справочника уйдут на <code>localhost:11434</code>.',
+        'Install <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull qwen2.5-coder:3b</code>. Set the environment variable <code>OLLAMA_ORIGINS=https://elgerelg.github.io</code> and restart Ollama. The prompt and reference excerpts go to <code>localhost:11434</code>.') :
+      selected === "builtin" ? uiText("Ищет по справочнику и собирает скрипты по шаблонам. Работает без ключа и никуда не отправляет запросы.",
+        "Looks up syntax and builds scripts from templates. No keys or network requests.") :
+        uiText("Запрос и выдержки из справочника получит выбранный сервис. Указывайте только свой ключ. Ключ действует до перезагрузки страницы.",
+          "Your prompt and reference excerpts go to the selected service. Use your own key. It stays in memory until the page reloads.");
     inputEl.placeholder = uiText("Опишите задачу или уточните запрос…", "Describe your task or refine the prompt…");
-    document.getElementById("ai-send").textContent = uiText("Собрать →", "Generate →");
+    document.getElementById("ai-send").textContent = uiText("Спросить →", "Ask →");
   }
 
   function appendAnswerBubble(ans) {
     var refsHtml = "";
     if ((ans.refs && ans.refs.length) || (ans.exRefs && ans.exRefs.length)) {
-      refsHtml = '<div class="ai-refs"><span>' + uiText("Использованный синтаксис:", "Related syntax:") + "</span>" +
+      refsHtml = '<div class="ai-refs"><span>' + uiText("По теме", "Related") + "</span>" +
         (ans.refs || []).map(function (e) {
           return '<a class="ai-ref-pill" href="index.html#' + SC.esc(e.id) + '" data-ai-jump="' + SC.esc(e.id) + '">' +
             SC.esc(SC.tr(e.name)) + " →</a>";
         }).join("") +
+        (ans.guide ? '<a class="ai-ref-pill" href="start.html#' + SC.esc(ans.guide) + '">' + uiText("Начало работы", "Getting started") + ' →</a>' : '') +
         (ans.exRefs || []).map(function (ex) {
           return '<a class="ai-ref-pill is-ex" href="examples.html#' + SC.esc(ex.id) + '">▣ ' +
             SC.esc(SC.tr(ex.title)) + "</a>";
@@ -1725,15 +1934,17 @@
       (ans.code ? SC.codeBlock(ans.code, ans.codeLang || "sc", ans.codeTitle || "script.sc") : "") +
       refsHtml;
     messagesEl.appendChild(msg);
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    // Keep the start of a long answer visible, including on small screens.
+    const sent = msg.previousElementSibling?.closest(".ai-msg-user") || msg;
+    messagesEl.scrollTop += sent.getBoundingClientRect().top - messagesEl.getBoundingClientRect().top - 12;
   }
 
   function showPrompts() {
     if (messagesEl.querySelector(".ai-msg")) return;
     var topics = SC.lang === "ru"
-      ? ["Приветствие при входе игрока", "Показать здоровье в HUD", "Выдать меч по команде"]
-      : ["Greet the player on join", "Show health in a HUD", "Give a sword with a command"];
-    messagesEl.innerHTML = '<div class="ai-topics"><h3>' + uiText("Что хотите написать?", "What would you like to build?") +
+      ? ["Приветствие при входе игрока", "Показать здоровье в HUD", "Выдать меч по команде", "Как открыть Studio?", "Совместное редактирование", "Эффект-команды"]
+      : ["Greet the player on join", "Show health in a HUD", "Give a sword with a command", "How to open Studio?", "Collaborative editing", "Effect commands"];
+    messagesEl.innerHTML = '<div class="ai-topics"><h3>' + uiText("Чем помочь?", "How can I help?") +
       '</h3>' + topics.map(function(topic){
         return '<button type="button">' + SC.icon("code",16) + SC.esc(topic) + '</button>';
       }).join("") + '</div>';
@@ -1749,7 +1960,7 @@
       document.documentElement.classList.add("ai-open");
       showPrompts();
       if (initialPrompt && String(initialPrompt).trim()) {
-        aiSession.lastSpec = null; // Новый запрос из строки поиска начинает чистую сборку
+        aiSession = {}; // Новый запрос из строки поиска начинает чистую сборку
         messagesEl.innerHTML = "";
         SC.AI.ask(String(initialPrompt).trim());
       }
@@ -1757,12 +1968,17 @@
     },
     close: function () {
       if (!modalEl) return;
+      cancelRequest();
+      settingsEl.hidden = true;
+      document.getElementById("ai-key").value = "";
       modalEl.classList.remove("open");
       document.documentElement.classList.remove("ai-open");
     },
     ask: function (question) {
       ensureAiModal();
       if (!modalEl.classList.contains("open")) modalEl.classList.add("open");
+      cancelRequest();
+      settingsEl.hidden = true;
       messagesEl.querySelector(".ai-topics")?.remove();
       var userBubble = document.createElement("div");
       userBubble.className = "ai-msg ai-msg-user";
@@ -1771,20 +1987,31 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
 
       var cfg = loadAiConfig();
-      if (cfg.provider !== "builtin" && (cfg.apiKey || (cfg.endpoint && cfg.endpoint.indexOf("localhost") >= 0))) {
+      if (cfg.provider !== "builtin") {
         var waitBubble = document.createElement("div");
         waitBubble.className = "ai-msg ai-msg-bot ai-wait";
         waitBubble.textContent = uiText("✦ Собираю скрипт…", "✦ Synthesizing script…");
         messagesEl.appendChild(waitBubble);
         messagesEl.scrollTop = messagesEl.scrollHeight;
-        callExternalLlm(question, cfg).then(function (ans) {
-          if (waitBubble.parentNode) waitBubble.parentNode.removeChild(waitBubble);
+        const request = pendingRequest = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 90000);
+        callExternalLlm(question, cfg, request.signal).then(function (ans) {
+          if (pendingRequest !== request) return;
+          waitBubble.remove();
           appendAnswerBubble(ans);
-        }, function (err) {
-          if (waitBubble.parentNode) waitBubble.parentNode.removeChild(waitBubble);
-          var fb = generateSmartAnswer(question);
-          fb.text = "⚠ *" + (err.message || err) + "*\n\n" + fb.text;
+        }, function () {
+          if (pendingRequest !== request) return;
+          waitBubble.remove();
+          const fb = generateSmartAnswer(question);
+          const reason = cfg.provider === "ollama"
+            ? uiText("Ollama не ответила. Проверьте запуск модели и OLLAMA_ORIGINS.", "Ollama did not respond. Check the model and OLLAMA_ORIGINS.")
+            : uiText("Не удалось получить ответ. Проверьте модель, ключ и адрес API.", "No response. Check the model, key and API endpoint.");
+          fb.text = reason + uiText(" Отвечает встроенный помощник.", " Showing a built-in answer.") + "\n\n" + fb.text;
           appendAnswerBubble(fb);
+        }).finally(function () {
+          clearTimeout(timeout);
+          waitBubble.remove();
+          if (pendingRequest === request) pendingRequest = null;
         });
         return;
       }
