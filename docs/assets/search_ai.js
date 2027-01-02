@@ -1,18 +1,4 @@
-/*
- * ScriptCraft Docs v1.4.9 — Построчный многословный поиск v3 + Умный ИИ-синтезатор в подсказках поиска.
- *
- * 1) SC.Search v3:
- *    - НЕ удаляет ключевые слова синтаксиса (on, to, of, in, at, set, add, is, not, for, with, by)!
- *    - Построчное индексирование всех вариантов syntax[] и строк примеров example: при вводе с пробелами
- *      ("set cape", "on left click air", "give player effect", "выдать эффект", "set b") находит и выводит
- *      именно те строчки синтаксиса и кода, где слова идут подряд или вместе на одной строке!
- *    - Двухпроходное ранжирование (Pass 1: точное совпадение всех ключевых понятий без мусора; Pass 2: мягкий фоллбэк).
- *
- * 2) SC.AI v3 (Встроенная нейросеть / композиционный генератор .sc без отдельной кнопки в шапке):
- *    - Появляется прямо как живое предложение в выпадающей подсказке под строкой поиска после ввода текста!
- *    - Полноценный парсер намерений (триггеры, 41 событие, команды, аргументы, предметы/мобы/эффекты RU↔EN,
- *      условия, кулдауны, цены, координаты, GUI, HUD, define block/item/entity/skin) + память контекста диалога!
- */
+/* Bilingual syntax and example search, offline assistant and optional providers. */
 (function () {
   "use strict";
   var SC = (window.SC = window.SC || {});
@@ -103,7 +89,9 @@
     ["скорборд", "таблица", "боссбар", "титул", "экшенбар", "чат", "сообщение", "тост", "scoreboard", "bossbar", "title", "subtitle", "action", "toast", "send", "broadcast"],
     ["права", "пермишен", "оп", "оператор", "группа", "лакпермс", "permission", "op", "luckperms", "group"],
     ["отмена", "отменить", "запретить", "нельзя", "cancel", "stop"],
-    ["вход", "заход", "выход", "прыжок", "присед", "шифт", "бег", "join", "quit", "jump", "sneak", "sprint"],
+    ["вход", "заход", "join"], ["выход", "quit"],
+    ["прыжок", "прыжки", "прыгать", "jump"],
+    ["присед", "шифт", "sneak"], ["бег", "бежать", "спринт", "sprint"],
     ["мировой", "терминал", "стенд", "поверхность", "world", "screen", "surface", "3d"],
     ["рейкаст", "луч", "хитскан", "хэдшот", "хедшот", "голова", "выстрел", "пуля", "raycast", "hitscan", "headshot", "ray_bone"],
     ["машина", "транспорт", "автомобиль", "руль", "вождение", "сиденье", "стул", "сесть", "верхом", "vehicle", "drive", "steer", "ride", "mount", "dismount"],
@@ -113,7 +101,7 @@
     ["хранилище", "сундук", "сейф", "локальная", "вызов", "inventory", "data", "local"]
   ];
 
-  var SYN_MAP = {};
+  var SYN_MAP = Object.create(null);
   SYNONYM_CLUSTERS.forEach(function (group) {
     var stems = [];
     group.forEach(function (w) {
@@ -139,14 +127,21 @@
   }
 
   function parseQuery(rawQuery) {
-    var rawClean = norm(rawQuery).replace(/\s+/g, " ").trim();
+    var rawClean = norm(rawQuery).slice(0, 512).replace(/\s+/g, " ").trim();
     if (!rawClean) {
       return { raw: "", phrase: "", tokens: [], required: [], concepts: [], allTerms: [], isQuestion: false };
     }
     var isQ = rawClean.indexOf("?") >= 0 ||
-      /^(как|почему|зачем|можно|где|сделай|создай|напиши|помоги|подскажи|что такое|how|why|can|where|write|make|create|build)\b/.test(rawClean);
+      /^(как|почему|зачем|можно|где|сделай|создай|напиши|помоги|подскажи|что такое|how|why|can|where|write|make|create|build)(?:\s|$)/.test(rawClean);
 
-    var rawParts = tokenizeWords(rawClean);
+    var rawParts = tokenizeWords(rawClean.replace(/(^|\s)(?:худ|хад)(?![а-яa-z])/g, "$1hud"));
+    // Prefer the syntax the user typed, including common Russian names for UI actions.
+    if (rawParts.includes("создать")) {
+      if (rawParts.includes("hud")) rawParts[rawParts.indexOf("создать")] = "create";
+      else if (rawParts.includes("меню")) rawParts = ["open", "screen"].concat(rawParts.filter(function(w){
+        return w !== "создать" && w !== "меню";
+      }));
+    }
     var concepts = [];
     rawParts.forEach(function (w, idx) {
       var cleanW = w.replace(/^\/+/, "") || w;
@@ -330,7 +325,7 @@
       var descNorm = norm(e.desc.ru + " " + e.desc.en);
       var descWords = tokenizeWords(descNorm);
 
-      var wordWeights = {};
+      var wordWeights = Object.create(null);
       var prefixPool = [];
       function indexTokens(words, weight) {
         for (var i = 0; i < words.length; i++) {
@@ -369,7 +364,7 @@
       }).join("\n");
       var titleNorm = norm([x.id.replace(/-/g, " "), x.title.ru, x.title.en].join(" "));
       var introNorm = norm([x.intro.ru, x.intro.en, ((x.notes && x.notes.ru) || []).join(" "), ((x.notes && x.notes.en) || []).join(" ")].join(" "));
-      var ww = {};
+      var ww = Object.create(null);
       function addW(ws, wt) {
         ws.forEach(function (w) {
           var st = stem(w);
@@ -660,6 +655,7 @@
       opts = opts || {};
       var pq = parseQuery(rawQuery);
       var anyCat = opts.cats && Object.keys(opts.cats).some(function (k) { return opts.cats[k]; });
+      var literalList = [];
       var strictList = [];
       var relaxedList = [];
 
@@ -668,20 +664,33 @@
         var e = doc.entry;
         if (anyCat && !opts.cats[e.category]) continue;
         if (opts.includeEntry && !opts.includeEntry(e)) continue;
+        if (pq.raw === e.id) return opts.withScores ? [{entry:e, score:1000}] : [e];
         if (!pq.required.length) {
           strictList.push({ entry: e, score: 1 });
           continue;
         }
         var res = scoreEntryDoc(doc, pq);
         if (res.fullMatch && res.score > 0) {
-          strictList.push({ entry: e, score: res.score });
+          // Only fall back to broad synonyms and typos if literal matches are unavailable.
+          var exactName = norm(e.name.en) === pq.raw || norm(e.name.ru) === pq.raw;
+          var exactForm = doc.synLines.some(function (line) {
+            return norm(line.en).replace(/:$/, "") === pq.raw || norm(line.ru).replace(/:$/, "") === pq.raw;
+          });
+          var hit = { entry: e, score: res.score + (exactForm ? 200 : exactName ? 120 : 0) };
+          strictList.push(hit);
+          if (exactName || exactForm || pq.required.every(function(c){return doc.wordWeights[c.orig] || doc.wordWeights[c.raw] || doc.wordWeights[c.stem];})) literalList.push(hit);
         } else if (res.score >= 16 && res.matchedReq >= Math.max(1, pq.required.length - 1)) {
           relaxedList.push({ entry: e, score: res.score });
         }
       }
 
       // Pass 1: если есть карточки, покрывающие ВСЕ ключевые слова запроса — показываем именно их без лишнего шума!
-      var finalOut = strictList.length > 0 ? strictList : relaxedList.slice(0, 15);
+      var finalOut = literalList.length ? literalList : strictList.length ? strictList : relaxedList;
+      if (!strictList.length && !pq.isQuestion && pq.required.length > 1) finalOut = [];
+      if (!literalList.length && pq.required.length) {
+        var peak = finalOut.reduce(function(max, hit){return Math.max(max,hit.score);},0);
+        finalOut = finalOut.filter(function(hit){return hit.score >= peak * 0.25;});
+      }
       finalOut.sort(function (a, b) {
         if (pq.required.length && Math.abs(b.score - a.score) > 0.01) return b.score - a.score;
         return (CAT_MAP[a.entry.category].order - CAT_MAP[b.entry.category].order) || (a.entry.order - b.entry.order);
@@ -694,7 +703,7 @@
       if (!pq.required.length) {
         return EXAMPLE_INDEX.map(function (d) { return d.ex; }).reverse();
       }
-      var strictEx = [], relaxEx = [];
+      var literalEx = [], strictEx = [];
       for (var i = 0; i < EXAMPLE_INDEX.length; i++) {
         var doc = EXAMPLE_INDEX[i];
         var matched = 0, sc = 0;
@@ -708,10 +717,13 @@
         for (var cl = 0; cl < doc.codeLines.length; cl++) {
           if (pq.phrase.length >= 3 && doc.codeLines[cl].indexOf(pq.phrase) >= 0) { sc += 45; break; }
         }
-        if (matched === pq.required.length) strictEx.push({ ex: doc.ex, score: sc, order: doc.order });
-        else if (matched >= Math.max(1, pq.required.length - 1) && sc >= 14) relaxEx.push({ ex: doc.ex, score: sc * 0.5, order: doc.order });
+        if (matched === pq.required.length) {
+          var hit = { ex: doc.ex, score: sc, order: doc.order };
+          strictEx.push(hit);
+          if (pq.required.every(function(c){return doc.wordWeights[c.orig] || doc.wordWeights[c.raw] || doc.wordWeights[c.stem];})) literalEx.push(hit);
+        }
       }
-      var chosen = strictEx.length ? strictEx : relaxEx;
+      var chosen = literalEx.length ? literalEx : strictEx;
       chosen.sort(function (a, b) { return b.score - a.score || b.order - a.order; });
       var list = chosen.map(function (x) { return x.ex; });
       return limit ? list.slice(0, limit) : list;
@@ -1571,6 +1583,7 @@
     modalEl.className = "ai-modal";
     modalEl.id = "sc-ai-modal";
     modalEl.setAttribute("role", "dialog");
+    modalEl.setAttribute("aria-labelledby", "ai-title");
     modalEl.setAttribute("aria-modal", "true");
     modalEl.innerHTML =
       '<div class="ai-backdrop" data-ai-close="1"></div>' +
@@ -1648,6 +1661,7 @@
     document.getElementById("ai-reset-btn").addEventListener("click", function () {
       aiSession.lastSpec = null;
       messagesEl.innerHTML = "";
+      showPrompts();
       inputEl.focus();
     });
 
@@ -1658,7 +1672,6 @@
         ev.preventDefault();
         var id = refLink.getAttribute("data-ai-jump");
         SC.AI.close();
-        history.replaceState(null, "", "#" + id);
         window.SC_JUMP_ENTRY(id, true);
       }
     });
@@ -1672,25 +1685,22 @@
     });
 
     refreshAiLabels();
-    document.addEventListener("sc:lang", refreshAiLabels);
+    document.addEventListener("sc:lang", function () { refreshAiLabels(); showPrompts(); });
   }
 
   function refreshAiLabels() {
     if (!modalEl) return;
     var cfg = loadAiConfig();
-    document.getElementById("ai-title").textContent = uiText("ИИ-генератор скриптов ScriptCraft", "ScriptCraft AI Script Synthesizer");
+    document.getElementById("ai-title").textContent = uiText("Помощник ScriptCraft", "ScriptCraft assistant");
     document.getElementById("ai-sub").textContent = cfg.provider === "builtin"
-      ? uiText("Композиционный синтезатор кода v3 · понимает условия, предметы, GUI, HUD и доработки", "Compositional .sc synthesizer v3 · understands events, conditions, items, GUI/HUD & follow-ups")
+      ? uiText("Локальный режим · генерация скриптов по шаблонам", "Local mode · template-based script generation")
       : (cfg.provider.toUpperCase() + " + ScriptCraft RAG");
     document.getElementById("ai-lbl-mode").textContent = uiText("Движок:", "Engine:");
     document.getElementById("ai-cfg-hint").textContent = uiText(
       "По умолчанию работает встроенный синтезатор (без ключей). При желании можно подключить Gemini / OpenAI / Ollama.",
       "Built-in synthesizer works offline with zero keys. Optionally connect Gemini / OpenAI / Ollama."
     );
-    inputEl.placeholder = uiText(
-      "Уточните скрипт (например: «добавь сюда кд 10 сек и звук») или задайте новый запрос…",
-      "Refine the script (e.g. \"also add a 10s cooldown and sound\") or ask a new question…"
-    );
+    inputEl.placeholder = uiText("Опишите задачу или уточните запрос…", "Describe your task or refine the prompt…");
     document.getElementById("ai-send").textContent = uiText("Собрать →", "Generate →");
   }
 
@@ -1718,11 +1728,26 @@
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
+  function showPrompts() {
+    if (messagesEl.querySelector(".ai-msg")) return;
+    var topics = SC.lang === "ru"
+      ? ["Приветствие при входе игрока", "Показать здоровье в HUD", "Выдать меч по команде"]
+      : ["Greet the player on join", "Show health in a HUD", "Give a sword with a command"];
+    messagesEl.innerHTML = '<div class="ai-topics"><h3>' + uiText("Что хотите написать?", "What would you like to build?") +
+      '</h3>' + topics.map(function(topic){
+        return '<button type="button">' + SC.icon("code",16) + SC.esc(topic) + '</button>';
+      }).join("") + '</div>';
+    messagesEl.querySelectorAll(".ai-topics button").forEach(function(button){
+      button.onclick=function(){inputEl.value=button.textContent;inputEl.focus();};
+    });
+  }
+
   SC.AI = {
     open: function (initialPrompt) {
       ensureAiModal();
       modalEl.classList.add("open");
       document.documentElement.classList.add("ai-open");
+      showPrompts();
       if (initialPrompt && String(initialPrompt).trim()) {
         aiSession.lastSpec = null; // Новый запрос из строки поиска начинает чистую сборку
         messagesEl.innerHTML = "";
@@ -1738,6 +1763,7 @@
     ask: function (question) {
       ensureAiModal();
       if (!modalEl.classList.contains("open")) modalEl.classList.add("open");
+      messagesEl.querySelector(".ai-topics")?.remove();
       var userBubble = document.createElement("div");
       userBubble.className = "ai-msg ai-msg-user";
       userBubble.textContent = question;
@@ -1766,9 +1792,6 @@
     }
   };
 
-  /* ==========================================================================
-   * ЖИВОЕ ПРЕДЛОЖЕНИЕ ИИ И СТРОЧЕК ПРЯМО В ПОИСКЕ ПОСЛЕ ВВОДА (БЕЗ ОТДЕЛЬНОЙ КНОПКИ!)
-   * ========================================================================== */
   document.addEventListener("DOMContentLoaded", function () {
     if ("requestIdleCallback" in window) window.requestIdleCallback(ensureIndex);
     document.addEventListener("keydown", function (ev) {

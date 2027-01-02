@@ -95,16 +95,15 @@
     catch { return [] }
   };
   SC.saveList=(key,items)=>{try{localStorage.setItem('sc-'+key,JSON.stringify(items))}catch{}};
-  SC.entryURL=id=>(page==='docs'?'':'index.html')+'#'+encodeURIComponent(id);
-  SC.entryLabel = e => tr(e.name);
+  SC.entryURL=id=>'index.html#'+encodeURIComponent(id);
   const dialog=document.createElement('dialog');
   dialog.className='palette';
-  dialog.setAttribute('aria-labelledby','palette-prompt');
-  dialog.innerHTML=`<div class="palette-head">${icon('search',22)}<input type="search" id="q" aria-autocomplete="list" aria-controls="matches" autocomplete="off" spellcheck="false"><button id="find-close"><kbd>Esc</kbd></button></div>
+  dialog.innerHTML=`<div class="palette-head">${icon('search',22)}<input type="search" id="q" maxlength="200" aria-autocomplete="list" aria-controls="matches" autocomplete="off" spellcheck="false"><button id="find-close"><kbd>Esc</kbd></button></div>
     <div class="scopes"></div><div id="matches" role="listbox"></div><footer class="palette-foot"></footer>`;
   document.body.append(dialog);
   const input=$('q'), results=$('matches');
   let active=0,scope='all',timeout;
+  dialog.addEventListener('close',()=>{clearTimeout(timeout);timeout=null;});
   const entryIndex=new Map(data.entries.map(e=>[e.id,e]));
   const categories=new Map(data.categories.map(c=>[c.id,c]));
   function drawScope(){
@@ -120,7 +119,7 @@
     if(scroll)opts[active].scrollIntoView({block:'nearest'});
   }
   function showResults(){
-    clearTimeout(timeout);
+    clearTimeout(timeout);timeout=null;
     const query=input.value.trim(), q=query.toLowerCase();
     let count=0,html='';
     function option(href,title,i,meta,detail=''){
@@ -142,10 +141,12 @@
       }
       if(scope!=='entries')examples.slice(-3).reverse().forEach(x=>option('examples.html#'+x.id,tr(x.title),'code','.sc'));
     }else{
+      const projects=scope==='entries'?[]:SC.Search.searchExamples(query,scope==='all'?4:examples.length);
+      const best=projects.find(x=>q.length>=4&&[x.id,x.title.ru,x.title.en].some(v=>v.toLowerCase().startsWith(q)));
+      const projectLink=x=>option('examples.html#'+x.id,tr(x.title),'code','.sc');
+      if(best){ group(t('Проект','Project'));projectLink(best); }
       if(scope!=='examples'){
-        let hits=SC.Search.searchEntries(query);
-        const exact=entryIndex.get(q);
-        if(exact) hits=[exact,...hits.filter(e=>e!==exact)];
+        const hits=SC.Search.searchEntries(query);
         if(hits.length)group(t('Синтаксис','Syntax')+' · '+hits.length);
         hits.slice(0,scope==='all'?6:24).forEach(e=>{
           const line=SC.Search.matchedSyntaxLines(e,query,1)[0]||SC.localizeSyntax(e.syntax[0]);
@@ -153,11 +154,9 @@
         });
         if(hits.length>(scope==='all'?6:24))option('index.html?q='+encodeURIComponent(query),t('Все результаты','All results'),'search',String(hits.length));
       }
-      if(scope!=='entries'){
-        const ex=SC.Search.searchExamples(query,scope==='all'?4:examples.length);
-        if(ex.length)group(t('Примеры','Examples'));
-        ex.forEach(x=>option('examples.html#'+x.id,tr(x.title),'code','.sc'));
-      }
+      const rest=projects.filter(x=>x!==best);
+      if(rest.length)group(t('Примеры','Examples'));
+      rest.forEach(projectLink);
       if(!count) html=`<p class="no-hit">${t('Ничего не найдено. Попробуйте другой запрос.','No matches. Try different keywords.')}</p>`;
     }
     results.innerHTML=html;
@@ -171,7 +170,6 @@
     input.placeholder=t('Название, команда или фрагмент кода…','Title, command or code snippet…');
     input.ariaLabel=input.placeholder;
     dialog.ariaLabel=t('Поиск','Search');
-    dialog.removeAttribute('aria-labelledby');
     dialog.querySelector('footer').innerHTML=`<span><kbd>↑</kbd> <kbd>↓</kbd> ${t('выбор','select')}　<kbd>Enter</kbd> ${t('открыть','open')}</span><button data-assist>${icon('sparkles',16)} ${t('Спросить помощника','Ask assistant')}</button>`;
     drawScope();showResults();
     dialog.showModal();input.focus();input.select();
@@ -189,12 +187,12 @@
   input.onkeydown=e=>{
     if(e.isComposing||!['ArrowUp','ArrowDown','Enter'].includes(e.key))return;
     e.preventDefault();
-    if(timeout){showResults();timeout=null}
+    if(timeout)showResults();
     if(e.key==='Enter') results.querySelector('[aria-selected=true]')?.click();
     else markChoice(active+(e.key==='ArrowDown'?1:-1));
   };
   document.addEventListener('keydown',e=>{
-    if(e.defaultPrevented || document.querySelector('.ai-modal.open'))return;
+    if(e.defaultPrevented || document.querySelector('.ai-modal.open,dialog[open]:not(.palette)'))return;
     if(e.key==='Escape'&&!dialog.open)SC.closeNav();
     if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'||e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.target.closest('input,textarea,select,[contenteditable]')){
       e.preventDefault(); if(!dialog.open) SC.openSearch();

@@ -56,6 +56,9 @@ const mod = fs.readFileSync(path.join(__dirname, "../gradle.properties"), "utf8"
 if (!mod || mod[1] !== version) err("Версия документации не совпадает с mod_version");
 for (const file of ["index.html", "start.html", "examples.html"]) {
   const html = fs.readFileSync(path.join(__dirname, file), "utf8");
+  for (const [, ref] of html.matchAll(/(?:src|href)="((?:assets|data)\/[^"?#]+)/g)) {
+    if (!fs.existsSync(path.join(__dirname, ref))) err(file + ": отсутствует ресурс " + ref);
+  }
   if (!html.includes('<span class="ver-pill">v' + version + '</span>')) err(file + ": проверьте версию в шапке");
   if (file === "start.html" && !html.includes("index.html?new=" + version)) err("Нет ссылки на новинки текущей версии");
   for (const [, v] of html.matchAll(/\?v=([\d.]+)/g)) {
@@ -72,6 +75,27 @@ for (const [v, changes] of Object.entries(releases)) {
 }
 for (const e of docs.syntax.entries) {
   if (e.since === version && !releases[version]?.[e.id]) err("Опишите новинку " + e.id + " в releases");
+}
+
+// Load the same search index as the command palette, without a browser or network.
+for (const file of fs.readdirSync(path.join(__dirname, "assets")).filter(f => f.endsWith(".js"))) {
+  new vm.Script(fs.readFileSync(path.join(__dirname, "assets", file), "utf8"), {filename: file});
+}
+sandbox.document = { addEventListener() {} };
+for (const file of ["data/code_i18n.js", "assets/search_ai.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(__dirname, file), "utf8"), sandbox, {filename: file});
+}
+const search = sandbox.window.SC.Search;
+for (const [query, id] of [
+  ["on jump", "event-jump"], ["прыжок", "event-jump"], ["создать худ", "hud-create"],
+  ["/sc reload", "cmd-reload"], ["event-join", "event-join"]
+]) {
+  if (search.searchEntries(query)[0]?.id !== id) err("Поиск: " + query + " → " + id);
+}
+for (const cat of cats) {
+  const expected = docs.syntax.entries.filter(e => e.category === cat);
+  const actual = search.searchEntries("", {cats: {[cat]: true}});
+  if (actual.length !== expected.length || actual.some(e => e.category !== cat)) err("Фильтр: " + cat);
 }
 
 const exIds = new Set();

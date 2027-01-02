@@ -25,7 +25,7 @@
     all:['book','slate','Весь синтаксис в одном списке','The complete syntax list','Все статьи','All articles']
   };
   const title=id=>info[id][4]?t(...info[id].slice(4)):tr(byCat.get(id));
-  const catIcon=(id,size)=>icon(...[info[id][0],size]);
+  const catIcon=(id,size)=>icon(info[id][0],size);
   const updated=(e,v=version)=>e.since===v||Object.hasOwn(releases[v],e.id);
   const countLabel=n=>n+' '+t(n%10===1&&n%100!==11?'статья':n%10>=2&&n%10<=4&&(n%100<10||n%100>=20)?'статьи':'статей',n===1?'article':'articles');
   const urlFor=id=>'index.html?cat='+id;
@@ -93,6 +93,15 @@
       <footer class="docs-footer">ScriptCraft Docs · v${version}<a href="https://github.com/ElgerElg/ScriptCraft">GitHub ${icon('external',14)}</a></footer>`;
   }
   const bookmark=id=>`<button type="button" class="icon-btn bookmark" data-bookmark="${id}" aria-pressed="${saved.has(id)}" title="${saved.has(id)?t('Убрать из избранного','Remove bookmark'):t('В избранное','Bookmark')}">${icon('bookmark',17)}</button>`;
+  function releaseText(note,id){
+    const text=tr(note);
+    return '<p id="change-'+id+'" class="change'+(text.length>220?' preview':'')+'">'+SC.inline(text)+'</p>';
+  }
+  function showMore(note,id){
+    return note && tr(note).length>220
+      ? '<button class="more-note" aria-expanded="false" aria-controls="change-'+id+'">'+t('Показать полностью','Read more')+'</button>'
+      : '';
+  }
   function rows(list){
     return `<div class="result-list">${list.map(e=>{
       const syntax=(search&&SC.Search.matchedSyntaxLines(e,search,1)[0])||SC.localizeSyntax(e.syntax[0]);
@@ -102,8 +111,8 @@
         <a href="${readURL(e.id)}">
           ${catIcon(e.category,19)}
           <div><div class="result-name"><strong>${mark(tr(e.name))}</strong>${updated(e,release||version)?fresh(release||version):''}</div>
-          ${note?'<p>'+SC.inline(tr(note))+'</p>':'<code>'+mark(syntax.split('\n')[0])+'</code>'}</div>
-        </a>${bookmark(e.id)}
+          ${note?releaseText(note,e.id):'<code>'+mark(syntax.split('\n')[0])+'</code>'}</div>
+        </a>${bookmark(e.id)}${showMore(note,e.id)}
       </div>`;
     }).join('')}</div>`;
   }
@@ -154,7 +163,7 @@
         <div class="meta">${updated(e)?fresh(version):''}<span>${t('С версии','Since')} ${esc(e.since)}</span>
           ${bookmark(e.id)}<button class="icon-btn" data-link title="${t('Скопировать ссылку','Copy link')}">${icon('link',17)}</button></div>
         <h1>${esc(tr(e.name))}</h1>
-        ${note?'<div class="note">'+SC.inline(tr(note))+'</div>':''}
+        ${note?'<div class="note">'+releaseText(note,e.id)+showMore(note,e.id)+'</div>':''}
         <section id="syntax"><h2>${headings.syntax}</h2>
           <div class="signatures">${e.syntax.map(raw=>{
             const code=SC.localizeSyntax(raw);
@@ -189,7 +198,7 @@
     sidebar();
     container.innerHTML=mode==='home'?overview():current?article(current):listing();
     if(mode==='home')container.querySelector('.hero-art').append(SC.landscape);
-    document.title=(current?tr(current.name):container.querySelector('h1').textContent)+' · ScriptCraft Docs v'+version;
+    document.title=(current?tr(current.name):container.querySelector('h1').firstChild.textContent.trim())+' · ScriptCraft Docs v'+version;
     SC.closeNav();
     if(reset){
       window.scrollTo(0,0);
@@ -218,6 +227,9 @@
   document.addEventListener('click',async ev=>{
     const b=ev.target.closest('button,a');
     if(!b||ev.defaultPrevented)return;
+    if(b.matches('.skip-link')){
+      ev.preventDefault();document.getElementById('center').focus();return;
+    }
     if(b.matches('a')&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.altKey&&ev.button===0&&!b.target){
       if(b.href.startsWith(new URL('index.html',location.href).href)&&!b.classList.contains('ai-ref-pill')){
         ev.preventDefault(); visit(b.href);
@@ -226,7 +238,11 @@
       return;
     }
     const d=b.dataset;
-    if(d.expand){
+    if(b.classList.contains('more-note')){
+      const preview=document.getElementById(b.getAttribute('aria-controls')).classList.toggle('preview');
+      b.setAttribute('aria-expanded',String(!preview));
+      b.textContent=preview?t('Показать полностью','Read more'):t('Свернуть','Show less');
+    }else if(d.expand){
       expanded=expanded===d.expand?'':d.expand;
       sidebar();
       side.querySelector('[data-expand="'+d.expand+'"]').focus({preventScroll:true});
@@ -267,13 +283,14 @@
     const hits=getEntries();
     container.querySelector('.amount').textContent=hits.length;
     document.getElementById('hits').innerHTML=renderHits(hits);
-    [location.href,...Array.from(container.querySelectorAll('.filter'),a=>a.href)].forEach((href,i)=>{
+    const filters=container.querySelectorAll('.filter');
+    [location.href,...Array.from(filters,a=>a.href)].forEach((href,i)=>{
       const dest=new URL(href);
       if(search)dest.searchParams.set('q',search);else dest.searchParams.delete('q');
       if(!i){
         if(!dest.search)dest.searchParams.set('cat','all');
         history.replaceState(null,'',dest);renderedURL=location.href;
-      }else container.querySelectorAll('.filter')[i-1].href=dest;
+      }else filters[i-1].href=dest;
     });
   });
   render(false);
