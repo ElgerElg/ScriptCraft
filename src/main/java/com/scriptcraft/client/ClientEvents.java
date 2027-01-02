@@ -503,9 +503,12 @@ public final class ClientEvents {
                 || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)
                 || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
         var pos = hit.getBlockPos();
+        if (mc.level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptGeoColliderEntity gce && gce.parentPos() != null) {
+            pos = gce.parentPos();
+        }
         if (!(mc.level.getBlockState(pos).getBlock() instanceof com.scriptcraft.registry.ScriptBlock block)
                 || !(mc.level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity entity)
-                || !entity.supportsTextureTurns() || !block.canRotateTexture(mc.player, entity, hit.getDirection())) return;
+                || !block.canRotateTexture(mc.player, entity, hit.getDirection())) return;
 
         event.setCanceled(true);
         ModNetwork.sendToServer(new com.scriptcraft.network.DynamicTextureTurnPacket(

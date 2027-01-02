@@ -3,11 +3,16 @@ package com.scriptcraft.registry;
 import com.scriptcraft.lang.Messages;
 import com.scriptcraft.script.parser.BlockDefinition;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -19,6 +24,26 @@ public class ScriptBlockItem extends BlockItem {
     public ScriptBlockItem(ScriptBlock block) {
         super(block, new Properties());
         this.block = block;
+    }
+
+    @Override
+    protected boolean canPlace(BlockPlaceContext ctx, BlockState state) {
+        BlockDefinition def = block.definition();
+        if (def != null && def.roll() && def.collision()) {
+            CompoundTag beTag = BlockItem.getBlockEntityData(ctx.getItemInHand());
+            if (beTag != null && beTag.contains("ScRoll")) {
+                int copiedRoll = Math.floorMod(beTag.getInt("ScRoll"), 4);
+                if (copiedRoll != 0) {
+                    BlockPos pos = ctx.getClickedPos();
+                    if (this.mustSurvive() && !state.canSurvive(ctx.getLevel(), pos)) {
+                        return false;
+                    }
+                    VoxelShape rolled = ScriptBlockShapes.getShapeWithRoll(def, state, ctx.getLevel(), pos, copiedRoll);
+                    return rolled.isEmpty() || ctx.getLevel().isUnobstructed(null, rolled.move(pos.getX(), pos.getY(), pos.getZ()));
+                }
+            }
+        }
+        return super.canPlace(ctx, state);
     }
 
     @Override

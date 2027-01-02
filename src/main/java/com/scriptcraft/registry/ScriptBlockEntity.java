@@ -2,9 +2,13 @@ package com.scriptcraft.registry;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,7 +49,7 @@ public class ScriptBlockEntity extends BlockEntity {
     private String mimicBlockId = "";
     // Два бита на мировую грань, в том же порядке, что faceMimics. Обе половины используют общий поворот.
     private int textureTurns;
-    private transient boolean supportsTextureTurns;
+    private transient boolean supportsTextureTurns = true;
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
     private final String[] faceMimics = new String[]{"", "", "", "", "", ""};  // целая грань (split=0) ИЛИ половина 0 (split=1/2)
     private final int[] faceMimicSrc = new int[]{-1, -1, -1, -1, -1, -1};      // -1 = auto, 0..5 = принудительная грань источника
@@ -533,10 +537,68 @@ public class ScriptBlockEntity extends BlockEntity {
         }
     }
 
-    private void syncToClients() {
+    public void syncToClients() {
         setChanged();
-        if (this.level != null && !this.level.isClientSide) {
-            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(), Block.UPDATE_ALL);
+        if (this.level instanceof ServerLevel sl) {
+            BlockState st = getBlockState();
+            sl.sendBlockUpdated(this.worldPosition, st, st, Block.UPDATE_ALL);
+            if (sl.captureBlockSnapshots) {
+                if (sl.getServer() != null) {
+                    BlockPos posCopy = this.worldPosition.immutable();
+                    sl.getServer().execute(() -> {
+                        if (sl.isLoaded(posCopy) && sl.getBlockEntity(posCopy) instanceof ScriptBlockEntity live) {
+                            live.broadcastDataPacketNow(sl);
+                        }
+                    });
+                }
+            } else {
+                broadcastDataPacketNow(sl);
+            }
+        }
+    }
+
+    private void broadcastDataPacketNow(ServerLevel sl) {
+        if (isRemoved()) return;
+        Packet<ClientGamePacketListener> pkt = getUpdatePacket();
+        if (pkt == null) return;
+        ChunkPos cp = new ChunkPos(this.worldPosition);
+        for (ServerPlayer sp : sl.getChunkSource().chunkMap.getPlayers(cp, false)) {
+            sp.connection.send(pkt);
+        }
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (this.level != null && this.level.isClientSide
+                && (hasMimic() || this.roll != 0 || this.textureTurns != 0)) {
+            requestModelDataUpdate();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
+        }
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            load(tag);
+            if (this.level != null && this.level.isClientSide) {
+                requestModelDataUpdate();
+                this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                        Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
+            }
+        }
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag) {
+        load(tag);
+        if (this.level != null && this.level.isClientSide
+                && (hasMimic() || this.roll != 0 || this.textureTurns != 0)) {
+            requestModelDataUpdate();
+            this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
         }
     }
 
@@ -741,8 +803,9 @@ public class ScriptBlockEntity extends BlockEntity {
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
         this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
         this.roll = tag.contains("ScRoll") ? Math.floorMod(tag.getInt("ScRoll"), 4) : 0;
-        supportsTextureTurns = tag.contains("ScTextureTurns", net.minecraft.nbt.Tag.TAG_INT);
-        textureTurns = supportsTextureTurns ? validTextureTurns(tag.getInt("ScTextureTurns")) : 0;
+        supportsTextureTurns = true;
+        textureTurns = tag.contains("ScTextureTurns", net.minecraft.nbt.Tag.TAG_INT)
+                ? validTextureTurns(tag.getInt("ScTextureTurns")) : 0;
         this.opaqueMimicCache = -1;
 
         if (this.level != null && this.level.isClientSide
@@ -793,11 +856,10 @@ public class ScriptBlockEntity extends BlockEntity {
         if (dynamicCollision >= 0) {
             tag.putInt("ScCollision", dynamicCollision);
         }
-        if (roll != 0) {
-            tag.putInt("ScRoll", roll);
-        }
-        // Нулевое значение тоже передаётся, чтобы клиент отличал сервер с поддержкой поворота от старой сборки.
-        if (hasMimic()) tag.putInt("ScTextureTurns", textureTurns);
+        // Всегда передаём ScRoll и ScTextureTurns, чтобы update-тег никогда не был пустым (иначе
+        // ClientboundBlockEntityDataPacket заменяет его на null и клиенты не получают сброс камуфляжа).
+        tag.putInt("ScRoll", roll);
+        tag.putInt("ScTextureTurns", textureTurns);
         return tag;
     }
 

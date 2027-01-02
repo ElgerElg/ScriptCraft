@@ -54,7 +54,8 @@ public final class ModNetwork {
     // 46: v1.5.8 (CameraPathPacket freezeHitbox option).
     // 47: v1.5.8 (KeybindDefsPacket + ClientKeybindSyncPacket + InputPacket KEYBIND_PRESS/RELEASE/HOLD).
     // 48: v1.5.9 (EntityVisibilityPacket for hiding/showing nametags and shadows of players and entities).
-    private static final String PROTOCOL_VERSION = "48";
+    // 49: v1.5.9 (DynamicTextureTurnPacket + reliable multiplayer sync for per-face UV turns, roll & copied blocks).
+    private static final String PROTOCOL_VERSION = "49";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),

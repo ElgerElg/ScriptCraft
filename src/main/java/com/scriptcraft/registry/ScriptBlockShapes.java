@@ -113,6 +113,15 @@ public final class ScriptBlockShapes {
             } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
             }
         }
+        return getShapeWithRoll(def, state, level, pos, roll);
+    }
+
+    public static VoxelShape getShapeWithRoll(@Nullable BlockDefinition def, BlockState state,
+                                              @Nullable BlockGetter level, @Nullable BlockPos pos, int explicitRoll) {
+        if (def == null) {
+            return Shapes.block();
+        }
+        int roll = def.roll() ? Math.floorMod(explicitRoll, 4) : 0;
         if (def.isGeoHitbox()) {
             Direction dir = def.rotatable() ? state.getValue(ScriptBlock.FACING) : Direction.NORTH;
             return GeoHitboxExtractor.layoutFor(def, dir, roll).originShape();

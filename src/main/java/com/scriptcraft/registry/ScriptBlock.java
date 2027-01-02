@@ -15,6 +15,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
@@ -519,14 +520,42 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             return state;
         }
 
+        // Если предмет скопирован через СКМ (BlockStateTag), восстанавливаем точные оси (FACING / PART)
+        // ещё до canPlace() и placeBlock() — одинаково на клиенте и сервере, независимо от поворота игрока.
+        CompoundTag itemTag = context.getItemInHand().getTag();
+        CompoundTag bsTag = (itemTag != null && itemTag.contains("BlockStateTag", net.minecraft.nbt.Tag.TAG_COMPOUND))
+                ? itemTag.getCompound("BlockStateTag") : null;
+        boolean hasSavedFacing = false;
         if (def.rotatable()) {
-            Direction facing = BlockDefinition.FACING_ALL.equals(def.facing())
-                    && !BlockDefinition.SHAPE_STAIRS.equals(def.shape())
-                    && !BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape())
-                    && !BlockDefinition.SHAPE_SLOPE.equals(def.shape())
-                    ? context.getNearestLookingDirection().getOpposite()
-                    : context.getHorizontalDirection().getOpposite();
+            Direction facing = null;
+            if (bsTag != null && bsTag.contains("facing", net.minecraft.nbt.Tag.TAG_STRING)) {
+                facing = Direction.byName(bsTag.getString("facing"));
+                if (facing != null) {
+                    hasSavedFacing = true;
+                }
+            }
+            if (facing == null) {
+                facing = BlockDefinition.FACING_ALL.equals(def.facing())
+                        && !BlockDefinition.SHAPE_STAIRS.equals(def.shape())
+                        && !BlockDefinition.SHAPE_VERTICAL_SLAB.equals(def.shape())
+                        && !BlockDefinition.SHAPE_SLOPE.equals(def.shape())
+                        ? context.getNearestLookingDirection().getOpposite()
+                        : context.getHorizontalDirection().getOpposite();
+            }
             state = state.setValue(FACING, facing);
+        }
+
+        if (bsTag != null && bsTag.contains("part", net.minecraft.nbt.Tag.TAG_STRING)) {
+            try {
+                int savedPart = Integer.parseInt(bsTag.getString("part"));
+                if (savedPart >= 0 && savedPart <= 9) {
+                    return state.setValue(PART, savedPart);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (hasSavedFacing && BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
+            return state;
         }
 
         Direction clickedFace = context.getClickedFace();
@@ -624,8 +653,12 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     }
 
     public void removeGeoColliders(Level level, BlockPos pos, BlockState state, BlockDefinition def) {
-        Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         int roll = (def.roll() && level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) ? sbe.roll() : 0;
+        removeGeoCollidersWithRoll(level, pos, state, def, roll);
+    }
+
+    private void removeGeoCollidersWithRoll(Level level, BlockPos pos, BlockState state, BlockDefinition def, int roll) {
+        Direction dir = def.rotatable() ? state.getValue(FACING) : Direction.NORTH;
         java.util.Set<BlockPos> offsets = def.hitboxOnAnimate()
                 ? GeoHitboxExtractor.sweptNeighborCellsFor(def, dir, roll)
                 : GeoHitboxExtractor.layoutFor(def, dir, roll).neighborCells().keySet();
@@ -637,6 +670,38 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             if (level.getBlockEntity(target) instanceof ScriptGeoColliderEntity colliderBe
                     && pos.equals(colliderBe.parentPos())) {
                 level.setBlock(target, air, flags);
+            }
+        }
+    }
+
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        BlockDefinition def = definition();
+        if (def == null || (!def.dynamic() && !def.roll())) {
+            return;
+        }
+        CompoundTag beTag = BlockItem.getBlockEntityData(stack);
+        if (beTag == null || beTag.isEmpty()) {
+            return;
+        }
+        if (level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe) {
+            if (level.isClientSide) {
+                CompoundTag merged = sbe.saveWithoutMetadata();
+                merged.merge(beTag);
+                sbe.load(merged);
+            } else {
+                CompoundTag merged = sbe.saveWithoutMetadata();
+                CompoundTag before = merged.copy();
+                merged.merge(beTag);
+                if (!merged.equals(before)) {
+                    sbe.load(merged);
+                }
+                if (def.isGeoHitbox() && sbe.roll() != 0) {
+                    removeGeoCollidersWithRoll(level, pos, state, def, 0);
+                    placeGeoColliders(level, pos, state, def);
+                }
+                sbe.syncToClients();
             }
         }
     }
@@ -709,9 +774,13 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         if (def == null || !def.dynamic()) {
             return super.use(state, level, pos, player, hand, hit);
         }
+        // Обычный Shift + ПКМ по текстурированным блокам не перехватываем — игрок может спокойно ставить блоки вприсядку.
+        if (player.isShiftKeyDown()) {
+            return InteractionResult.PASS;
+        }
         net.minecraft.world.phys.Vec3 loc = hit.getLocation();
         return handleDynamicInteract(level, pos, player, hand, hit.getDirection(),
-                false, player.isShiftKeyDown(), false,
+                false, false, false,
                 loc.x - pos.getX(), loc.y - pos.getY(), loc.z - pos.getZ());
     }
 
@@ -728,12 +797,16 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
      * - Alt + ПКМ с блоком в руке: делит грань на 2 половины по горизонтали (низ/верх или север/юг) и красит наведённую половину (dynamic_split: true).
      * - Alt + Ctrl + ПКМ с блоком в руке: делит грань на 2 половины по вертикали (лево/право) и красит наведённую половину.
      * - Защита от перезаписи (dynamic_replace: false по умолчанию): уже покрашенный блок/грань/половина НЕ переодеваются!
-     * - Shift + ПКМ пустой рукой: сброс всего блока; Shift + Ctrl + ПКМ: сброс грани; Shift + Alt + ПКМ: сброс одной половины грани.
+     * - Shift + Ctrl + ПКМ пустой рукой: сброс одной грани; Shift + Alt + ПКМ пустой рукой: сброс одной половины грани.
+     * - Обычный Shift + ПКМ (без Ctrl/Alt) не перехватывается.
      */
     public InteractionResult handleDynamicInteract(Level level, BlockPos pos, Player player,
                                                    InteractionHand hand, Direction clickedFace,
                                                    boolean ctrlHeld, boolean shiftHeld, boolean altHeld,
                                                    double hitX, double hitY, double hitZ) {
+        if (shiftHeld && !ctrlHeld && !altHeld) {
+            return InteractionResult.PASS;
+        }
         BlockDefinition def = definition();
         if (def == null || !def.dynamic()) {
             return InteractionResult.PASS;
@@ -772,15 +845,6 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             if (!level.isClientSide) {
                 sbe.clearFaceMimic(faceIdx);
                 level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.25f);
-            }
-            return InteractionResult.sidedSuccess(level.isClientSide);
-        }
-
-        // Shift + ПКМ пустой рукой — полный сброс камуфляжа со всех граней
-        if (shiftHeld && hand == InteractionHand.MAIN_HAND && held.isEmpty() && sbe.hasMimic()) {
-            if (!level.isClientSide) {
-                sbe.clearAllMimics();
-                level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.1f);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
@@ -903,7 +967,15 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         BlockDefinition def = definition();
         if (def != null && (def.dynamic() || def.roll())) {
             BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof ScriptBlockEntity sbe && (sbe.hasMimic() || sbe.roll() != 0)) {
+            ScriptBlockEntity sbe = be instanceof ScriptBlockEntity e ? e : null;
+            boolean hasMimic = sbe != null && sbe.hasMimic();
+            int roll = sbe != null ? sbe.roll() : 0;
+            int turns = sbe != null ? sbe.textureTurns() : 0;
+            Direction facing = state.getValue(FACING);
+            int part = state.getValue(PART);
+            boolean hasCustomOrientation = (def.rotatable() && facing != Direction.NORTH) || part != 0;
+
+            if (hasMimic || roll != 0 || turns != 0) {
                 CompoundTag beTag = new CompoundTag();
                 if (sbe.hasBaseMimic()) {
                     beTag.putString("ScMimic", sbe.mimicBlockId());
@@ -931,13 +1003,28 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                         }
                     }
                 }
-                if (sbe.textureTurns() != 0) {
-                    beTag.putInt("ScTextureTurns", sbe.textureTurns());
+                if (hasMimic || turns != 0) {
+                    beTag.putInt("ScTextureTurns", turns);
                 }
-                if (sbe.roll() != 0) {
-                    beTag.putInt("ScRoll", sbe.roll());
+                if (roll != 0) {
+                    beTag.putInt("ScRoll", roll);
                 }
                 stack.getOrCreateTag().put("BlockEntityTag", beTag);
+            }
+
+            // Сохраняем все оси (FACING и PART) в BlockStateTag, чтобы копия ставилась той же стороной
+            // независимо от того, куда смотрит игрок, и не ломала ось ScRoll / грани ScFace0..5 / повороты UV.
+            if (hasMimic || roll != 0 || turns != 0 || (def.roll() && hasCustomOrientation)) {
+                CompoundTag bsTag = new CompoundTag();
+                if (def.rotatable()) {
+                    bsTag.putString("facing", facing.getSerializedName());
+                }
+                if (part != 0) {
+                    bsTag.putString("part", Integer.toString(part));
+                }
+                if (!bsTag.isEmpty()) {
+                    stack.getOrCreateTag().put("BlockStateTag", bsTag);
+                }
             }
         }
         return stack;

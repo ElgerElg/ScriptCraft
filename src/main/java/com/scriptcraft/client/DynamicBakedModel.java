@@ -64,7 +64,10 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     private static final ChunkRenderTypeSet TRANSLUCENT = ChunkRenderTypeSet.of(RenderType.translucent());
     private static final ChunkRenderTypeSet CUTOUT_AND_TRANSLUCENT = ChunkRenderTypeSet.of(RenderType.cutout(), RenderType.translucent());
     private static final double FACE_EPS = 1.0E-4D;
-    private static final float BOUNDARY_SNAP_EPS = 0.0005f;
+    /** Общий допуск подтяжки микро-дрейфа Blockbench (0.032 px -> ловит ±0.00377 / 0.025 / 15.975, не схлопывая 0.05px пластины). */
+    private static final float BOUNDARY_SNAP_EPS = 0.002f;
+    /** Допуск подтяжки внешних граней по их выходной нормали (0.072 px -> ловит 15.95 / 16.05 на лицевой стороне, не трогая обратную). */
+    private static final float OUTER_FACE_SNAP_EPS = 0.0045f;
     private static final int CACHE_LIMIT = 2048;
 
     private record CacheKey(
@@ -580,52 +583,91 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     }
 
     /**
-     * Подтягивает микро-дрейф координат из Blockbench (например -0.00377 / 15.99623 -> 0.0 / 16.0 в пределах 0.008px)
-     * ровно к границе ячейки [0.0..1.0], чтобы Minecraft корректно определял внешние грани (faceAligned = true),
-     * и вычисляет корректное направление для наклонных 45°-граней (без провала в тёмный shade=0.5 / текстуру DOWN).
+     * Подтягивает микро-дрейф координат из Blockbench (0.025 / 15.95 / 15.975 / 15.97877 / -0.00377 -> 0.0 / 16.0)
+     * ровно к границе ячейки [0.0..1.0], чтобы Minecraft корректно определял внешние грани (faceAligned = true)
+     * и брал освещение из открытого воздуха (pos.relative(dir)), а не из соседних твёрдых блоков пола/стены.
      */
     private static BakedQuad snapQuadBoundaries(BakedQuad src) {
         int[] v = src.getVertices();
-        boolean needsSnap = false;
+        Direction smartDir = computeSmartFacing(v, src.getDirection());
+        boolean needsSnap = needsVertexSnap(v, smartDir);
+        if (!needsSnap && smartDir == src.getDirection()) {
+            return src;
+        }
+        int[] nv = needsSnap ? v.clone() : v;
+        if (needsSnap) {
+            snapVertexCoords(nv, smartDir);
+            smartDir = computeSmartFacing(nv, src.getDirection());
+        }
+        return new BakedQuad(nv, src.getTintIndex(), smartDir, src.getSprite(), src.isShade());
+    }
+
+    private static boolean needsVertexSnap(int[] v, Direction dir) {
+        int nAxis = dir.getAxis().ordinal();
+        float minN = Float.POSITIVE_INFINITY, maxN = Float.NEGATIVE_INFINITY;
         for (int i = 0; i < 4; i++) {
             int off = i * 8;
             for (int k = 0; k < 3; k++) {
                 float c = Float.intBitsToFloat(v[off + k]);
                 if ((c != 0.0f && Math.abs(c) < BOUNDARY_SNAP_EPS)
                         || (c != 1.0f && Math.abs(c - 1.0f) < BOUNDARY_SNAP_EPS)) {
-                    needsSnap = true;
-                    break;
+                    return true;
+                }
+                if (k == nAxis) {
+                    if (c < minN) minN = c;
+                    if (c > maxN) maxN = c;
                 }
             }
-            if (needsSnap) break;
         }
-        Direction smartDir = computeSmartFacing(v, src.getDirection());
-        if (!needsSnap && smartDir == src.getDirection()) {
-            return src;
+        if (maxN - minN < 0.001f) {
+            if (dir.getAxisDirection() == Direction.AxisDirection.POSITIVE) {
+                return maxN != 1.0f && Math.abs(maxN - 1.0f) < OUTER_FACE_SNAP_EPS;
+            }
+            return minN != 0.0f && Math.abs(minN) < OUTER_FACE_SNAP_EPS;
         }
-        int[] nv = needsSnap ? v.clone() : v;
-        if (needsSnap) {
-            for (int i = 0; i < 4; i++) {
-                int off = i * 8;
-                for (int k = 0; k < 3; k++) {
-                    float c = Float.intBitsToFloat(nv[off + k]);
-                    if (Math.abs(c) < BOUNDARY_SNAP_EPS) {
-                        nv[off + k] = 0;
-                    } else if (Math.abs(c - 1.0f) < BOUNDARY_SNAP_EPS) {
-                        nv[off + k] = Float.floatToRawIntBits(1.0f);
-                    }
+        return false;
+    }
+
+    private static void snapVertexCoords(int[] v, Direction dir) {
+        int nAxis = dir.getAxis().ordinal();
+        float minN = Float.POSITIVE_INFINITY, maxN = Float.NEGATIVE_INFINITY;
+        int oneBits = Float.floatToRawIntBits(1.0f);
+        for (int i = 0; i < 4; i++) {
+            int off = i * 8;
+            for (int k = 0; k < 3; k++) {
+                float c = Float.intBitsToFloat(v[off + k]);
+                if (Math.abs(c) < BOUNDARY_SNAP_EPS) {
+                    c = 0.0f;
+                    v[off + k] = 0;
+                } else if (Math.abs(c - 1.0f) < BOUNDARY_SNAP_EPS) {
+                    c = 1.0f;
+                    v[off + k] = oneBits;
+                }
+                if (k == nAxis) {
+                    if (c < minN) minN = c;
+                    if (c > maxN) maxN = c;
                 }
             }
-            smartDir = computeSmartFacing(nv, src.getDirection());
         }
-        return new BakedQuad(nv, src.getTintIndex(), smartDir, src.getSprite(), src.isShade());
+        if (maxN - minN < 0.001f) {
+            if (dir.getAxisDirection() == Direction.AxisDirection.POSITIVE
+                    && Math.abs(maxN - 1.0f) < OUTER_FACE_SNAP_EPS) {
+                for (int i = 0; i < 4; i++) {
+                    v[i * 8 + nAxis] = oneBits;
+                }
+            } else if (dir.getAxisDirection() == Direction.AxisDirection.NEGATIVE
+                    && Math.abs(minN) < OUTER_FACE_SNAP_EPS) {
+                for (int i = 0; i < 4; i++) {
+                    v[i * 8 + nAxis] = 0;
+                }
+            }
+        }
     }
 
     /**
      * Вычисляет направление грани напрямую по фактическим вершинам квада (как {@link FaceBakery#calculateFacing}),
-     * но для наклонных 45°-граней (где нормаль ровно посередине между DOWN/UP и N/S/E/W) выбирает горизонтальное
-     * стеновое направление вместо DOWN (shade=0.5 + нижняя текстура) / UP (shade=1.0), чтобы обе половины
-     * скошенных потолочных/угловых клиньев имели ровный свет и одинаковую стеновую текстуру.
+     * но для потолочных 45°-скосов (ny < 0) и вертикальных 45°-углов выбирает горизонтальное стеновое направление
+     * вместо тёмного DOWN (shade=0.5 + нижняя текстура), сохраняя при этом напольные рампы (ny > 0.45) яркими (UP).
      */
     private static Direction computeSmartFacing(int[] v, @Nullable Direction fallback) {
         float x0 = Float.intBitsToFloat(v[0]),  y0 = Float.intBitsToFloat(v[1]),  z0 = Float.intBitsToFloat(v[2]);
@@ -649,13 +691,58 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         float ayAbs = Math.abs(ny);
         float azAbs = Math.abs(nz);
         float maxAxis = Math.max(axAbs, Math.max(ayAbs, azAbs));
-        if (maxAxis < 0.85f && Math.max(axAbs, azAbs) >= 0.45f) {
+        if (maxAxis < 0.85f && ny <= 0.25f && Math.max(axAbs, azAbs) >= 0.45f) {
             if (azAbs >= axAbs - 1.0e-3f) {
                 return nz < 0f ? Direction.NORTH : Direction.SOUTH;
             }
             return nx < 0f ? Direction.WEST : Direction.EAST;
         }
         return Direction.getNearest(nx, ny, nz);
+    }
+
+    /**
+     * Для 45°-наклонного квада возвращает вторую значимую ось нормали (например EAST для диагонали NE),
+     * чтобы прокрутка Shift+колёсико работала по любому микро-уступу ступенчатого хитбокса клина.
+     */
+    @Nullable
+    private static Direction computeSecondaryFacing(int[] v, Direction primary) {
+        float x0 = Float.intBitsToFloat(v[0]),  y0 = Float.intBitsToFloat(v[1]),  z0 = Float.intBitsToFloat(v[2]);
+        float x1 = Float.intBitsToFloat(v[8]),  y1 = Float.intBitsToFloat(v[9]),  z1 = Float.intBitsToFloat(v[10]);
+        float x2 = Float.intBitsToFloat(v[16]), y2 = Float.intBitsToFloat(v[17]), z2 = Float.intBitsToFloat(v[18]);
+        float ax = x2 - x1, ay = y2 - y1, az = z2 - z1;
+        float bx = x0 - x1, by = y0 - y1, bz = z0 - z1;
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        float lenSq = nx * nx + ny * ny + nz * nz;
+        if (lenSq < 1.0e-12f) {
+            return null;
+        }
+        float inv = (float) (1.0 / Math.sqrt(lenSq));
+        nx *= inv;
+        ny *= inv;
+        nz *= inv;
+        float axAbs = Math.abs(nx);
+        float ayAbs = Math.abs(ny);
+        float azAbs = Math.abs(nz);
+        if (Math.max(axAbs, Math.max(ayAbs, azAbs)) >= 0.85f) {
+            return null;
+        }
+        Direction.Axis pAxis = primary.getAxis();
+        float best = 0.45f;
+        Direction sec = null;
+        if (pAxis != Direction.Axis.X && axAbs >= best) {
+            best = axAbs;
+            sec = nx < 0f ? Direction.WEST : Direction.EAST;
+        }
+        if (pAxis != Direction.Axis.Z && azAbs >= best) {
+            best = azAbs;
+            sec = nz < 0f ? Direction.NORTH : Direction.SOUTH;
+        }
+        if (pAxis != Direction.Axis.Y && ayAbs >= best) {
+            sec = ny < 0f ? Direction.DOWN : Direction.UP;
+        }
+        return sec;
     }
 
     private static Direction computeSmartFacingAfterRoll(BakedQuad src, Direction.Axis rollAxis, int roll) {
@@ -691,7 +778,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         float ayAbs = Math.abs(ny);
         float azAbs = Math.abs(nz);
         float maxAxis = Math.max(axAbs, Math.max(ayAbs, azAbs));
-        if (maxAxis < 0.85f && Math.max(axAbs, azAbs) >= 0.45f) {
+        if (maxAxis < 0.85f && ny <= 0.25f && Math.max(axAbs, azAbs) >= 0.45f) {
             if (azAbs >= axAbs - 1.0e-3f) {
                 return nz < 0f ? Direction.NORTH : Direction.SOUTH;
             }
@@ -845,6 +932,10 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         }
         fbDir = rotateDirByAxis(fbDir, rollAxis, roll);
         Direction dir = computeSmartFacing(v, fbDir);
+        if (needsVertexSnap(v, dir)) {
+            snapVertexCoords(v, dir);
+            dir = computeSmartFacing(v, fbDir);
+        }
         return new BakedQuad(v, src.getTintIndex(), dir, src.getSprite(), src.isShade());
     }
 
@@ -1161,8 +1252,16 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
         private void add(@Nullable Direction cull, BakedQuad quad, boolean translucent, @Nullable Direction textureSide) {
             // Use the same world face as the sprite lookup, including after roll and clipping.
+            // For 45-degree sloped wedge faces, combine both normal-component axes so Shift+wheel
+            // rotates the diagonal smoothly no matter which stair-step axis the player aimed at.
             if (textureTurns != 0 && textureSide != null) {
                 int turns = (textureTurns >>> (2 * textureSide.get3DDataValue())) & 3;
+                if (cull == null) {
+                    Direction secondarySide = computeSecondaryFacing(quad.getVertices(), textureSide);
+                    if (secondarySide != null && secondarySide != textureSide) {
+                        turns = (turns + ((textureTurns >>> (2 * secondarySide.get3DDataValue())) & 3)) & 3;
+                    }
+                }
                 if (turns != 0) {
                     TextureAtlasSprite sprite = quad.getSprite();
                     int[] vertices = quad.getVertices().clone();

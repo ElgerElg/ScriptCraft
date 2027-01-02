@@ -550,19 +550,6 @@ public final class ServerEvents {
                 return;
             }
         }
-        Player clicker = event.getEntity();
-        if (clicker != null && clicker.isShiftKeyDown()
-                && event.getHand() == InteractionHand.MAIN_HAND && clicker.getMainHandItem().isEmpty()
-                && state.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb) {
-            var def = sb.definition();
-            if (def != null && def.dynamic()
-                    && com.scriptcraft.registry.ScriptBlock.canPlayerUseDynamic(clicker, def.dynamicClick())
-                    && event.getLevel().getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity sbe
-                    && sbe.hasMimic()) {
-                event.setUseBlock(Event.Result.ALLOW);
-                event.setUseItem(Event.Result.DENY);
-            }
-        }
     }
 
     /** ПКМ предметом в воздухе (или по блоку, если RightClickBlock не сработал в этот тик). */

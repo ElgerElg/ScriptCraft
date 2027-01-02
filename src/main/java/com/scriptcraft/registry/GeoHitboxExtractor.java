@@ -291,6 +291,8 @@ public final class GeoHitboxExtractor {
     }
 
     private static VoxelShape sliceCell(List<AABB> boxes, int cx, int cy, int cz) {
+        boolean isNeighbor = cx != 0 || cy != 0 || cz != 0;
+        double minSpan = isNeighbor ? 0.03 : 0.002;
         List<double[]> clamped = new ArrayList<>();
         for (AABB b : boxes) {
             double x1 = Math.max(0.0, b.minX - cx);
@@ -299,7 +301,7 @@ public final class GeoHitboxExtractor {
             double x2 = Math.min(1.0, b.maxX - cx);
             double y2 = Math.min(1.0, b.maxY - cy);
             double z2 = Math.min(1.0, b.maxZ - cz);
-            if (x2 - x1 > 0.002 && y2 - y1 > 0.002 && z2 - z1 > 0.002) {
+            if (x2 - x1 > minSpan && y2 - y1 > minSpan && z2 - z1 > minSpan) {
                 if (x1 <= 0.004 && y1 <= 0.004 && z1 <= 0.004 && x2 >= 0.996 && y2 >= 0.996 && z2 >= 0.996) {
                     return Shapes.block();
                 }
