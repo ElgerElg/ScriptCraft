@@ -1232,7 +1232,8 @@ public final class ElementRenderer {
             com.mojang.blaze3d.vertex.Tesselator tess = com.mojang.blaze3d.vertex.Tesselator.getInstance();
             com.mojang.blaze3d.vertex.BufferBuilder buf = tess.getBuilder();
             if (buf.building()) {
-                buf.discard();
+                var stale = buf.endOrDiscardIfEmpty();
+                if (stale != null) stale.release();
             }
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
@@ -1264,7 +1265,8 @@ public final class ElementRenderer {
                 }
             } finally {
                 if (buf.building()) {
-                    buf.discard();
+                    var stale = buf.endOrDiscardIfEmpty();
+                    if (stale != null) stale.release();
                 }
                 RenderSystem.enableCull();
                 RenderSystem.disableBlend();

@@ -186,31 +186,20 @@ public final class ClientSpotlights {
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        int emittedQuads = 0;
-
         for (ResolvedSpot sp : FRAME_SPOTS) {
-            emittedQuads += emitSpotSurfaceQuads(level, sp, mat, buf, mpos, solidCache, openCache);
+            emitSpotSurfaceQuads(level, sp, mat, buf, mpos, solidCache, openCache);
         }
-        if (emittedQuads > 0) {
-            tess.end();
-        } else {
-            buf.discard();
-        }
+        tess.end();
 
         // 2. Объёмные световые конусы луча (beam: true), автоматически обрезающиеся об препятствия
         RenderSystem.disableCull();
         buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        int beamQuads = 0;
         for (ResolvedSpot sp : FRAME_SPOTS) {
             if (sp.entry.beam()) {
-                beamQuads += emitVolumetricBeam(level, sp, mat, buf, mpos, solidCache, openCache);
+                emitVolumetricBeam(level, sp, mat, buf, mpos, solidCache, openCache);
             }
         }
-        if (beamQuads > 0) {
-            tess.end();
-        } else {
-            buf.discard();
-        }
+        tess.end();
 
         RenderSystem.enableCull();
         RenderSystem.depthMask(true);

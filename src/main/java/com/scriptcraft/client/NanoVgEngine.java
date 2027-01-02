@@ -1871,11 +1871,20 @@ public final class NanoVgEngine {
         }
     }
 
+    private static void safeResetBuffer(BufferBuilder buf) {
+        if (buf.building()) {
+            BufferBuilder.RenderedBuffer stale = buf.endOrDiscardIfEmpty();
+            if (stale != null) {
+                stale.release();
+            }
+        }
+    }
+
     private static void drawSkewQuad(GuiGraphics g, float x, float y, float w, float h, float skew, int cLeft, int cRight) {
         Matrix4f mat = g.pose().last().pose();
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
-        if (buf.building()) buf.discard();
+        safeResetBuffer(buf);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableCull();
@@ -1888,7 +1897,7 @@ public final class NanoVgEngine {
             putVertex(buf, mat, x + w + skew, y, cRight, 1f);
             tess.end();
         } finally {
-            if (buf.building()) buf.discard();
+            safeResetBuffer(buf);
             RenderSystem.enableCull();
             RenderSystem.disableBlend();
         }
@@ -1916,7 +1925,7 @@ public final class NanoVgEngine {
             Matrix4f mat = g.pose().last().pose();
             Tesselator tess = Tesselator.getInstance();
             BufferBuilder buf = tess.getBuilder();
-            if (buf.building()) buf.discard();
+            safeResetBuffer(buf);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
@@ -2024,7 +2033,7 @@ public final class NanoVgEngine {
         Matrix4f mat = g.pose().last().pose();
         Tesselator tess = Tesselator.getInstance();
         BufferBuilder buf = tess.getBuilder();
-        if (buf.building()) buf.discard();
+        safeResetBuffer(buf);
 
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
@@ -2076,7 +2085,7 @@ public final class NanoVgEngine {
                 tess.end();
             }
         } finally {
-            if (buf.building()) buf.discard();
+            safeResetBuffer(buf);
             RenderSystem.enableCull();
             RenderSystem.disableBlend();
         }

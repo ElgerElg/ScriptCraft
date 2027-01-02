@@ -45,6 +45,10 @@ window.SC_DOCS.syntax = {
       "cmd-relight": {
         ru: "Добавлена серверная команда `/sc relight [радиус|all]` (по умолчанию радиус `8` чанков вокруг игрока, допустимо `1..24` или `all` для всех загруженных чанков измерения) и автоматический плавный пересчёт освещения загруженных чанков с кастомными блоками при `/sc reload` и `/sc reload resources`: перестраивает `ChunkSkyLightSources`, вычищает залипший `15 sky` под крышами через ванильный `checkBlock` (аналог переустановки потолка через WorldEdit без изменения блоков и без подвисаний), сохраняет исправленный свет в `.mca` и рассылает `ClientboundLightUpdatePacket` игрокам.",
         en: "Added server command `/sc relight [radius|all]` (default radius `8` chunks around the executor, range `1..24`, or `all` for every loaded chunk in the current dimension) plus automatic smooth relighting of loaded custom-block chunks on `/sc reload` and `/sc reload resources`: rebuilds `ChunkSkyLightSources`, clears stale `15 sky` beneath roofs via vanilla `checkBlock` (equivalent to breaking & restoring ceilings with WorldEdit without touching blocks or lagging the server), saves the fixed light to `.mca`, and broadcasts `ClientboundLightUpdatePacket` to tracking players."
+      },
+      "eff-spotlight": {
+        ru: "Исправлен краш клиента `IllegalStateException: Already building!` в `ClientSpotlights.renderWorld`, возникавший при активном прожекторе/фонарике, когда в кадре не рисовалось ни одного поверхностного квада (заменены небезопасные вызовы `BufferBuilder.discard()` на `tess.end()` в обоих проходах и на `endOrDiscardIfEmpty()` в защитных сбросах `ElementRenderer`/`NanoVgEngine`).",
+        en: "Fixed client crash `IllegalStateException: Already building!` in `ClientSpotlights.renderWorld` when an active spotlight emitted zero surface quads (replaced unsafe `BufferBuilder.discard()` calls with `tess.end()` in both passes and `endOrDiscardIfEmpty()` in defensive guards across `ElementRenderer` and `NanoVgEngine`)."
       }
     },
     "1.5.8": {
