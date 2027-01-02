@@ -73,7 +73,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             @Nullable BlockState s3, @Nullable BlockState s4, @Nullable BlockState s5,
             @Nullable BlockState b0, @Nullable BlockState b1, @Nullable BlockState b2,
             @Nullable BlockState b3, @Nullable BlockState b4, @Nullable BlockState b5,
-            int splitPack, int srcPack, int srcPack2, int paneMask, int roll
+            int splitPack, int srcPack, int srcPack2, int paneMask, int roll, int textureTurns
     ) {
         @Nullable
         BlockState faceSource(int i) {
@@ -186,10 +186,11 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             srcPack2 |= (((sf2 >= 0 && sf2 <= 5) ? sf2 : 15) << (i * 4));
         }
         if (!any) return null;
+        Integer turns = data.get(ScriptBlockEntity.TEXTURE_TURNS_PROP);
         return new CacheKey(state,
                 fs[0], fs[1], fs[2], fs[3], fs[4], fs[5],
                 fs2[0], fs2[1], fs2[2], fs2[3], fs2[4], fs2[5],
-                splitPack, srcPack, srcPack2, isPane ? paneMask : 0, roll);
+                splitPack, srcPack, srcPack2, isPane ? paneMask : 0, roll, turns == null ? 0 : turns);
     }
 
     @NotNull
@@ -333,7 +334,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         // берём запечённые квады base и перетягиваем текстуру (включая точный разрез квадов пополам при splitMode != 0!).
         if (!isPane && def != null && !def.isGeo() && !def.customModel().isEmpty()
                 && BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
-            return buildRetexturedBase(def, state, roll, sprites, sprites2, faceSplit, faceTranslucent, faceTranslucent2, splitLayers);
+            return buildRetexturedBase(def, key, sprites, sprites2, faceSplit, faceTranslucent, faceTranslucent2, splitLayers);
         }
 
         VoxelShape shape = isPane
@@ -343,7 +344,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             shape = ScriptBlockShapes.rollAround(shape, ScriptBlockShapes.rollAxis(state, def), roll);
         }
         List<AABB> boxes = shape.toAabbs();
-        QuadGroup group = new QuadGroup(splitLayers);
+        QuadGroup group = new QuadGroup(splitLayers, key.textureTurns);
         if (boxes.isEmpty()) {
             group.freeze();
             return group;
@@ -413,14 +414,16 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         float[] uv = faceUv(dir, x1, y1, z1, x2, y2, z2);
         BlockElementFace elemFace = new BlockElementFace(cull, -1, "", new BlockFaceUV(uv, 0));
         BakedQuad quad = FACE_BAKERY.bakeQuad(from, to, elemFace, sprite, dir, BlockModelRotation.X0_Y0, null, true, MODEL_LOC);
-        group.add(cull, quad, translucent);
+        group.add(cull, quad, translucent, dir);
     }
 
-    private QuadGroup buildRetexturedBase(@Nullable BlockDefinition def, BlockState state, int roll,
+    private QuadGroup buildRetexturedBase(@Nullable BlockDefinition def, CacheKey key,
                                           TextureAtlasSprite[] sprites, TextureAtlasSprite[] sprites2,
                                           byte[] faceSplit, boolean[] faceTranslucent, boolean[] faceTranslucent2,
                                           boolean splitLayers) {
-        QuadGroup group = new QuadGroup(splitLayers);
+        BlockState state = key.state;
+        int roll = key.roll;
+        QuadGroup group = new QuadGroup(splitLayers, key.textureTurns);
         Direction.Axis rollAxis = ScriptBlockShapes.rollAxis(state, def);
         RandomSource rand = RandomSource.create(42L);
         for (Direction side : Direction.values()) {
@@ -449,7 +452,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             BakedQuad outQ = sp0 != null
                     ? retextureQuad(rawQuad, sp0, rollAxis, roll)
                     : (roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : snapQuadBoundaries(rawQuad));
-            group.add(cullSide, outQ, tr0);
+            group.add(cullSide, outQ, tr0, sp0 != null ? worldFaceDir : null);
             return;
         }
         // Переводим в мировое пространство блока (с учётом roll), режем плоскостью coord == 0.5 и красим каждую половину!
@@ -464,17 +467,17 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             if (c > maxA) maxA = c;
         }
         if (maxA <= 0.5005f) {
-            group.add(cullSide, sp0 != null ? retextureQuad(positioned, sp0, rollAxis, 0) : positioned, tr0);
+            group.add(cullSide, sp0 != null ? retextureQuad(positioned, sp0, rollAxis, 0) : positioned, tr0, sp0 != null ? worldFaceDir : null);
         } else if (minA >= 0.4995f) {
-            group.add(cullSide, sp1 != null ? retextureQuad(positioned, sp1, rollAxis, 0) : positioned, tr1);
+            group.add(cullSide, sp1 != null ? retextureQuad(positioned, sp1, rollAxis, 0) : positioned, tr1, sp1 != null ? worldFaceDir : null);
         } else {
             BakedQuad q0 = clipQuadAtHalf(positioned, axisIdx, true);
             if (q0 != null) {
-                group.add(cullSide, sp0 != null ? retextureQuad(q0, sp0, rollAxis, 0) : q0, tr0);
+                group.add(cullSide, sp0 != null ? retextureQuad(q0, sp0, rollAxis, 0) : q0, tr0, sp0 != null ? worldFaceDir : null);
             }
             BakedQuad q1 = clipQuadAtHalf(positioned, axisIdx, false);
             if (q1 != null) {
-                group.add(cullSide, sp1 != null ? retextureQuad(q1, sp1, rollAxis, 0) : q1, tr1);
+                group.add(cullSide, sp1 != null ? retextureQuad(q1, sp1, rollAxis, 0) : q1, tr1, sp1 != null ? worldFaceDir : null);
             }
         }
     }
@@ -752,7 +755,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
                     if (facing != Direction.NORTH || roll != 0) {
                         quad = transformQuad(quad, facing, rollAxis, roll);
                     }
-                    out.add(null, quad, faceTranslucent[wdi]);
+                    out.add(null, quad, faceTranslucent[wdi], worldDir);
                 }
                 addedFromJson = true;
             }
@@ -779,7 +782,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
                 if (facing != Direction.NORTH || roll != 0) {
                     quad = transformQuad(quad, facing, rollAxis, roll);
                 }
-                out.add(null, quad, faceTranslucent[wdi]);
+                out.add(null, quad, faceTranslucent[wdi], worldDir);
             }
         }
     }
@@ -1135,6 +1138,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
     private static final class QuadGroup {
         private final boolean splitLayers;
+        private final int textureTurns;
         @SuppressWarnings("unchecked")
         private final List<BakedQuad>[] sided = new List[6];
         private List<BakedQuad> general = new ArrayList<>();
@@ -1143,18 +1147,29 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         private List<BakedQuad> generalTrans = new ArrayList<>();
 
         private QuadGroup() {
-            this(false);
+            this(false, 0);
         }
 
-        private QuadGroup(boolean splitLayers) {
+        private QuadGroup(boolean splitLayers, int textureTurns) {
             this.splitLayers = splitLayers;
+            this.textureTurns = textureTurns;
         }
 
         private void add(@Nullable Direction cull, BakedQuad quad) {
-            add(cull, quad, false);
+            add(cull, quad, false, null);
         }
 
-        private void add(@Nullable Direction cull, BakedQuad quad, boolean translucent) {
+        private void add(@Nullable Direction cull, BakedQuad quad, boolean translucent, @Nullable Direction textureSide) {
+            // Use the same world face as the sprite lookup, including after roll and clipping.
+            if (textureTurns != 0 && textureSide != null) {
+                int turns = (textureTurns >>> (2 * textureSide.get3DDataValue())) & 3;
+                if (turns != 0) {
+                    TextureAtlasSprite sprite = quad.getSprite();
+                    int[] vertices = quad.getVertices().clone();
+                    TextureRotation.rotate(vertices, turns, sprite.getU0(), sprite.getU1(), sprite.getV0(), sprite.getV1());
+                    quad = new BakedQuad(vertices, quad.getTintIndex(), quad.getDirection(), sprite, quad.isShade());
+                }
+            }
             if (splitLayers && translucent) {
                 if (cull == null) {
                     generalTrans.add(quad);

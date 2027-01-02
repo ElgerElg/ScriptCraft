@@ -494,7 +494,22 @@ public final class ClientEvents {
         }
         if (ClientWorldScreens.handleMouseScroll(mc, event.getScrollDelta())) {
             event.setCanceled(true);
+            return;
         }
+        // Leave the wheel to the region editor, cutscenes and normal hotbar scrolling
+        // unless the targeted face can actually be turned on the connected server.
+        if (ClientRegionCamera.isActive() || ClientCameraEffects.isCutsceneActive()
+                || !mc.player.isShiftKeyDown() || event.getScrollDelta() == 0
+                || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)
+                || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
+        var pos = hit.getBlockPos();
+        if (!(mc.level.getBlockState(pos).getBlock() instanceof com.scriptcraft.registry.ScriptBlock block)
+                || !(mc.level.getBlockEntity(pos) instanceof com.scriptcraft.registry.ScriptBlockEntity entity)
+                || !entity.supportsTextureTurns() || !block.canRotateTexture(mc.player, entity, hit.getDirection())) return;
+
+        event.setCanceled(true);
+        ModNetwork.sendToServer(new com.scriptcraft.network.DynamicTextureTurnPacket(
+                pos, hit.getDirection(), event.getScrollDelta() > 0));
     }
 
     /**

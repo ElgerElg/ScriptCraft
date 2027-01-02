@@ -35,6 +35,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public static final ModelProperty<int[]> FACE_MIMIC_SRC_2 = new ModelProperty<>();
     public static final ModelProperty<Integer> PANE_MASK = new ModelProperty<>();
     public static final ModelProperty<Integer> ROLL_PROP = new ModelProperty<>();
+    public static final ModelProperty<Integer> TEXTURE_TURNS_PROP = new ModelProperty<>();
 
     private String activeAnim = "";
     private int loopMode = -1; // -1 = из файла, 0 = once, 1 = loop, 2 = hold
@@ -42,6 +43,9 @@ public class ScriptBlockEntity extends BlockEntity {
     private int animSerial = 0;
 
     private String mimicBlockId = "";
+    // Два бита на мировую грань, в том же порядке, что faceMimics. Обе половины используют общий поворот.
+    private int textureTurns;
+    private transient boolean supportsTextureTurns;
     private int mimicFace = -1; // -1 = auto (все 6 граней источника), 0..5 = принудительная грань Direction
     private final String[] faceMimics = new String[]{"", "", "", "", "", ""};  // целая грань (split=0) ИЛИ половина 0 (split=1/2)
     private final int[] faceMimicSrc = new int[]{-1, -1, -1, -1, -1, -1};      // -1 = auto, 0..5 = принудительная грань источника
@@ -264,8 +268,38 @@ public class ScriptBlockEntity extends BlockEntity {
         }
     }
 
+    public int textureTurns() { return textureTurns; }
+
+    /** На клиенте указывает, что сервер передал повороты граней и понимает пакет прокрутки. */
+    public boolean supportsTextureTurns() { return supportsTextureTurns; }
+
+    private int validTextureTurns(int packed) {
+        int turns = packed & 0xfff;
+        for (int i = 0; turns != 0 && i < 6; i++) {
+            if (!isFaceTextured(i)) turns &= ~(3 << (i * 2));
+        }
+        return turns;
+    }
+
+    public void setTextureTurns(int packed) {
+        int turns = validTextureTurns(packed);
+        if (textureTurns == turns) return;
+        textureTurns = turns;
+        syncMimicChange();
+    }
+
+    /** Поворачивает рисунок окрашенной грани на указанное число четвертей оборота. */
+    public boolean rotateTexture(int faceIdx, int steps) {
+        if (faceIdx < 0 || faceIdx >= 6 || (steps & 3) == 0 || !isFaceTextured(faceIdx)) return false;
+        int shift = faceIdx * 2;
+        int next = ((textureTurns >>> shift) + steps) & 3;
+        setTextureTurns((textureTurns & ~(3 << shift)) | (next << shift));
+        return true;
+    }
+
     public void setMimic(String blockId, int face) {
         String clean = blockId == null ? "" : blockId.strip();
+        textureTurns = 0;
         this.mimicBlockId = clean;
         this.mimicFace = face < -1 || face > 5 ? -1 : face;
         java.util.Arrays.fill(this.faceMimics, "");
@@ -335,6 +369,7 @@ public class ScriptBlockEntity extends BlockEntity {
             return;
         }
         expandBaseToFaces();
+        textureTurns &= ~(3 << (faceIdx * 2));
         this.faceSplit[faceIdx] = SPLIT_NONE;
         this.faceMimics[faceIdx] = clean;
         this.faceMimicSrc[faceIdx] = normSrc;
@@ -380,6 +415,7 @@ public class ScriptBlockEntity extends BlockEntity {
     public void clearFaceMimic(int faceIdx) {
         if (faceIdx < 0 || faceIdx > 5) return;
         expandBaseToFaces();
+        textureTurns &= ~(3 << (faceIdx * 2));
         this.faceSplit[faceIdx] = SPLIT_NONE;
         this.faceMimics[faceIdx] = "";
         this.faceMimicSrc[faceIdx] = -1;
@@ -405,6 +441,7 @@ public class ScriptBlockEntity extends BlockEntity {
         }
         if (this.faceMimics[faceIdx].isEmpty() && this.faceMimics2[faceIdx].isEmpty()) {
             this.faceSplit[faceIdx] = SPLIT_NONE;
+            textureTurns &= ~(3 << (faceIdx * 2));
         }
         syncMimicChange();
     }
@@ -603,6 +640,7 @@ public class ScriptBlockEntity extends BlockEntity {
         ModelData.Builder builder = ModelData.builder()
                 .with(MIMIC_BLOCK, mimicBlockId)
                 .with(MIMIC_FACE, mimicFace)
+                .with(TEXTURE_TURNS_PROP, textureTurns)
                 .with(PANE_MASK, paneMask)
                 .with(ROLL_PROP, roll);
         if (hasAnyFaceMimic()) {
@@ -657,6 +695,7 @@ public class ScriptBlockEntity extends BlockEntity {
         if (roll != 0) {
             tag.putInt("ScRoll", roll);
         }
+        if (textureTurns != 0) tag.putInt("ScTextureTurns", textureTurns);
     }
 
     @Override
@@ -664,6 +703,7 @@ public class ScriptBlockEntity extends BlockEntity {
         String prevMimic = this.mimicBlockId;
         int prevFace = this.mimicFace;
         int prevRoll = this.roll;
+        int prevTurns = textureTurns;
         String[] prevFaces = this.faceMimics.clone();
         int[] prevSrcs = this.faceMimicSrc.clone();
         byte[] prevSplits = this.faceSplit.clone();
@@ -701,10 +741,13 @@ public class ScriptBlockEntity extends BlockEntity {
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
         this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
         this.roll = tag.contains("ScRoll") ? Math.floorMod(tag.getInt("ScRoll"), 4) : 0;
+        supportsTextureTurns = tag.contains("ScTextureTurns", net.minecraft.nbt.Tag.TAG_INT);
+        textureTurns = supportsTextureTurns ? validTextureTurns(tag.getInt("ScTextureTurns")) : 0;
         this.opaqueMimicCache = -1;
 
         if (this.level != null && this.level.isClientSide
-                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || facesChanged || this.roll != prevRoll)) {
+                && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || facesChanged
+                        || this.roll != prevRoll || textureTurns != prevTurns)) {
             requestModelDataUpdate();
             this.level.sendBlockUpdated(this.worldPosition, getBlockState(), getBlockState(),
                     Block.UPDATE_ALL | Block.UPDATE_IMMEDIATE);
@@ -753,6 +796,8 @@ public class ScriptBlockEntity extends BlockEntity {
         if (roll != 0) {
             tag.putInt("ScRoll", roll);
         }
+        // Нулевое значение тоже передаётся, чтобы клиент отличал сервер с поддержкой поворота от старой сборки.
+        if (hasMimic()) tag.putInt("ScTextureTurns", textureTurns);
         return tag;
     }
 

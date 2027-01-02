@@ -1197,7 +1197,7 @@ public final class StudioAutocomplete {
         defp("redstone_power: 15", "отдача редстоун-сигнала (0..15)");
         defp("dynamic: true", "динамический блок-хамелеон (ПКМ — авто на незакрашенные грани, Ctrl+ПКМ — на грань)");
         defp("dynamic_click: creative", "кто меняет текстуру ПКМ (creative/op/all/none)");
-        defp("dynamic_faces: true", "разрешить покраску отдельных граней блока/модели через Ctrl+ПКМ (по умолч. true)");
+        defp("dynamic_faces: true", "Ctrl+ПКМ красит грань, Shift+колёсико поворачивает её текстуру на 90° (по умолч. true)");
         defp("dynamic_split: true", "разрешить деление грани пополам: Alt+ПКМ (верх/низ) и Alt+Ctrl+ПКМ (лево/право) (по умолч. true)");
         defp("dynamic_replace: false", "разрешить перезапись уже нанесённой текстуры кликом (по умолч. false — защита от перезаписи)");
         defp("hitbox: \"0 0 0 16 8 16\"", "кастомный хитбокс блока (0..16, через ;)");

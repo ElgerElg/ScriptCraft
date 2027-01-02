@@ -601,7 +601,7 @@ public final class StudioUniversalEditor {
             PropSpec.bool("roll", "Вращение осями", "Axis Roll", "false", "Флаги", "Flags"),
             PropSpec.bool("dynamic", "Хамелеон (dynamic)", "Dynamic Mimic", "false", "Флаги", "Flags"),
             PropSpec.select("dynamic_click", "Доступ ПКМ (dynamic)", "Dynamic Click", new String[]{"creative", "op", "all", "none"}, "creative", "Флаги", "Flags"),
-            PropSpec.bool("dynamic_faces", "По граням (Ctrl+ПКМ)", "Per-Face (Ctrl+RMB)", "true", "Флаги", "Flags"),
+            PropSpec.bool("dynamic_faces", "По граням (Ctrl+ПКМ, Shift+колесо)", "Per-face (Ctrl+RMB, Shift+wheel)", "true", "Флаги", "Flags"),
             PropSpec.bool("dynamic_split", "Деление грани (Alt+ПКМ)", "Split Face (Alt+RMB)", "true", "Флаги", "Flags"),
             PropSpec.bool("dynamic_replace", "Перезапись текстуры", "Allow Retexture", "false", "Флаги", "Flags")
     );

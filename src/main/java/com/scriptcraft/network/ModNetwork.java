@@ -419,6 +419,13 @@ public final class ModNetwork {
                 .decoder(EntityVisibilityPacket::decode)
                 .consumerMainThread(EntityVisibilityPacket::handle)
                 .add();
+        // Appended to preserve all protocol 48 IDs. Only sent when the server
+        // advertises the texture-turn field in the targeted block entity's update tag.
+        CHANNEL.messageBuilder(DynamicTextureTurnPacket.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(DynamicTextureTurnPacket::encode)
+                .decoder(DynamicTextureTurnPacket::decode)
+                .consumerMainThread(DynamicTextureTurnPacket::handle)
+                .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром
         LoginSyncNetwork.register();

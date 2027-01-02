@@ -552,6 +552,7 @@ public final class ServerEvents {
         }
         Player clicker = event.getEntity();
         if (clicker != null && clicker.isShiftKeyDown()
+                && event.getHand() == InteractionHand.MAIN_HAND && clicker.getMainHandItem().isEmpty()
                 && state.getBlock() instanceof com.scriptcraft.registry.ScriptBlock sb) {
             var def = sb.definition();
             if (def != null && def.dynamic()

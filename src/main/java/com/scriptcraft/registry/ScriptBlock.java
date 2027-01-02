@@ -9,6 +9,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -776,20 +777,10 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         }
 
         // Shift + ПКМ пустой рукой — полный сброс камуфляжа со всех граней
-        if (shiftHeld && held.isEmpty() && sbe.hasMimic()) {
+        if (shiftHeld && hand == InteractionHand.MAIN_HAND && held.isEmpty() && sbe.hasMimic()) {
             if (!level.isClientSide) {
                 sbe.clearAllMimics();
                 level.playSound(null, pos, SoundEvents.ITEM_FRAME_REMOVE_ITEM, SoundSource.BLOCKS, 0.7f, 1.1f);
-            }
-            return InteractionResult.sidedSuccess(level.isClientSide);
-        }
-
-        // Shift + ПКМ (не пустой рукой) — переключение грани источника только если разрешена перезапись (dynamic_replace: true)
-        if (shiftHeld && !ctrlHeld && !altHeld && canReplace && sbe.hasBaseMimic()) {
-            if (!level.isClientSide) {
-                int nextFace = sbe.mimicFace() >= 5 ? -1 : (sbe.mimicFace() + 1);
-                sbe.setMimic(sbe.mimicBlockId(), nextFace);
-                level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.4f, 1.3f);
             }
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
@@ -877,6 +868,26 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         return InteractionResult.PASS;
     }
 
+    /** Поворот меняет только UV на выбранной грани. Запрет замены материала сохраняется. */
+    public boolean canRotateTexture(Player player, ScriptBlockEntity sbe, Direction face) {
+        BlockDefinition def = definition();
+        return def != null && def.dynamic() && def.dynamicFaces() && !player.isSpectator()
+                && canPlayerUseDynamic(player, def.dynamicClick()) && sbe.isFaceTextured(face.get3DDataValue());
+    }
+
+    public void rotateTexture(ServerPlayer player, BlockPos pos, Direction face, int step) {
+        ServerLevel level = player.serverLevel();
+        if ((step != 1 && step != -1) || !level.mayInteract(player, pos)
+                || !(level.getBlockEntity(pos) instanceof ScriptBlockEntity sbe)
+                || !canRotateTexture(player, sbe, face)) return;
+        if (!com.scriptcraft.world.RegionManager.isAllowed(player, level.dimension().location().toString(),
+                pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, "interact")) return;
+        if (sbe.rotateTexture(face.get3DDataValue(), step)) {
+            level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.BLOCKS, 0.3f,
+                    step > 0 ? 1.35f : 1.15f);
+        }
+    }
+
     public static boolean canPlayerUseDynamic(Player player, String mode) {
         return switch (mode) {
             case BlockDefinition.DYN_CLICK_NONE -> false;
@@ -919,6 +930,9 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                             }
                         }
                     }
+                }
+                if (sbe.textureTurns() != 0) {
+                    beTag.putInt("ScTextureTurns", sbe.textureTurns());
                 }
                 if (sbe.roll() != 0) {
                     beTag.putInt("ScRoll", sbe.roll());
