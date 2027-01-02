@@ -274,7 +274,8 @@ public final class ClientEvents {
 
     @SubscribeEvent
     public static void onRenderNameTag(net.minecraftforge.client.event.RenderNameTagEvent event) {
-        if (GuiEntityRenderer.shouldSuppressNametag(event.getEntity())) {
+        if (GuiEntityRenderer.shouldSuppressNametag(event.getEntity())
+                || ClientEntityVisibility.isNametagHidden(event.getEntity())) {
             event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
         }
     }
@@ -300,6 +301,7 @@ public final class ClientEvents {
         ClientAtmosphere.reset();
         ClientMovingStructures.reset();
         ClientParticleSystem.reset();
+        ClientEntityVisibility.reset();
         PlayerBoneScaleTracker.clearAll();
         com.scriptcraft.script.runtime.EntityScaleManager.resetClient();
         com.scriptcraft.script.runtime.PlayerAnimHitboxManager.resetClient();

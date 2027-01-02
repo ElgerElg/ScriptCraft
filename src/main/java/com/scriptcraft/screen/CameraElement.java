@@ -64,9 +64,9 @@ public record CameraElement(
         label = label == null ? "" : label;
         action = action == null ? "" : action;
         fov = Math.max(25.0f, Math.min(130.0f, fov <= 1.0f ? DEFAULT_FOV : fov));
-        fps = Math.max(1, Math.min(30, fps <= 0 ? DEFAULT_FPS : fps));
-        resW = Math.max(64, Math.min(512, resW <= 0 ? DEFAULT_RES_W : resW));
-        resH = Math.max(64, Math.min(512, resH <= 0 ? DEFAULT_RES_H : resH));
+        fps = Math.max(1, Math.min(60, fps <= 0 ? DEFAULT_FPS : fps));
+        resW = Math.max(64, Math.min(1024, resW <= 0 ? DEFAULT_RES_W : resW));
+        resH = Math.max(64, Math.min(1024, resH <= 0 ? DEFAULT_RES_H : resH));
         maxDist = Math.max(4.0f, Math.min(64.0f, maxDist <= 0.1f ? DEFAULT_MAX_DIST : maxDist));
     }
 
@@ -251,11 +251,22 @@ public record CameraElement(
                                         boolean nHasLook, double nlx, double nly, double nlz, String nLookTarget,
                                         float nFov, int nFps, @org.jetbrains.annotations.Nullable String nFilter,
                                         @org.jetbrains.annotations.Nullable String nLabel) {
+        return withCameraFeed(newSource, nx, ny, nz, nYaw, nPitch, nHasAngles,
+                nHasLook, nlx, nly, nlz, nLookTarget, nFov, nFps, 0, 0, nFilter, nLabel);
+    }
+
+    public CameraElement withCameraFeed(String newSource, double nx, double ny, double nz,
+                                        float nYaw, float nPitch, boolean nHasAngles,
+                                        boolean nHasLook, double nlx, double nly, double nlz, String nLookTarget,
+                                        float nFov, int nFps, int nResW, int nResH,
+                                        @org.jetbrains.annotations.Nullable String nFilter,
+                                        @org.jetbrains.annotations.Nullable String nLabel) {
         return new CameraElement(layout, MODE_CAMERA, newSource, nx, ny, nz, nYaw, nPitch, nHasAngles,
                 nHasLook, nlx, nly, nlz, nLookTarget,
                 nFov > 1f ? nFov : fov,
                 nFps > 0 ? nFps : fps,
-                resW, resH,
+                nResW > 0 ? nResW : resW,
+                nResH > 0 ? nResH : resH,
                 nFilter != null ? nFilter : filter,
                 maxDist,
                 nLabel != null ? nLabel : label,
@@ -265,7 +276,7 @@ public record CameraElement(
     public CameraElement withMirrorMode(float nFov, int nFps,
                                         @org.jetbrains.annotations.Nullable String nFilter,
                                         @org.jetbrains.annotations.Nullable String nLabel) {
-        return withMirrorMode("", 0, 0, 0, 0f, 0f, false, false, 0, 0, 0, "", nFov, nFps, nFilter, nLabel);
+        return withMirrorMode("", 0, 0, 0, 0f, 0f, false, false, 0, 0, 0, "", nFov, nFps, 0, 0, nFilter, nLabel);
     }
 
     public CameraElement withMirrorMode(String newSource, double nx, double ny, double nz,
@@ -274,11 +285,22 @@ public record CameraElement(
                                         float nFov, int nFps,
                                         @org.jetbrains.annotations.Nullable String nFilter,
                                         @org.jetbrains.annotations.Nullable String nLabel) {
+        return withMirrorMode(newSource, nx, ny, nz, nYaw, nPitch, nHasAngles,
+                nHasLook, nlx, nly, nlz, nLookTarget, nFov, nFps, 0, 0, nFilter, nLabel);
+    }
+
+    public CameraElement withMirrorMode(String newSource, double nx, double ny, double nz,
+                                        float nYaw, float nPitch, boolean nHasAngles,
+                                        boolean nHasLook, double nlx, double nly, double nlz, String nLookTarget,
+                                        float nFov, int nFps, int nResW, int nResH,
+                                        @org.jetbrains.annotations.Nullable String nFilter,
+                                        @org.jetbrains.annotations.Nullable String nLabel) {
         return new CameraElement(layout, MODE_MIRROR, newSource, nx, ny, nz, nYaw, nPitch, nHasAngles,
                 nHasLook, nlx, nly, nlz, nLookTarget,
                 nFov > 1f ? nFov : fov,
                 nFps > 0 ? nFps : fps,
-                resW, resH,
+                nResW > 0 ? nResW : resW,
+                nResH > 0 ? nResH : resH,
                 nFilter != null ? nFilter : filter,
                 maxDist,
                 nLabel != null ? nLabel : label,

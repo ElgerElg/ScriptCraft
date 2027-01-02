@@ -497,6 +497,12 @@ public final class StudioIcons {
                 NanoVgEngine.nvgStrokeArc(g, cx, cy + size * 0.34f, size * 0.30f, 200f, 340f, sw, col);
             }
             case "entity" -> drawCube(g, cx, cy, size * 0.92f, col);
+            case "perspective", "camera", "mirror" -> {
+                float bw = size * 0.80f, bh = size * 0.56f;
+                NanoVgEngine.nvgStrokeRoundedRect(g, cx - bw * 0.5f, cy - bh * 0.5f, bw, bh, 2.0f, sw, col, col);
+                NanoVgEngine.nvgStrokeArc(g, cx, cy, size * 0.17f, 0f, 360f, sw, col);
+                NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.06f, col, col);
+            }
             default -> NanoVgEngine.nvgFillCircle(g, cx, cy, size * 0.18f, col, col);
         }
     }

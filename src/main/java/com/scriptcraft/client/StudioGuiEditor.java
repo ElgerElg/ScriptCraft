@@ -704,14 +704,18 @@ public final class StudioGuiEditor {
         public int listBorderColor = ListElement.DEFAULT_BORDER;
         public final List<ListRowNode> listRows = new ArrayList<>();
 
-        // Live PiP Camera / Mirror properties (v1.5.6, 3D World Screens)
+        // Live PiP Perspective (Camera / Mirror) properties (v1.5.6–1.5.9, 3D World Screens)
         public String camFrom = "0 70 0";
         public String camLookAt = "";
         public double camYaw = 0.0;
         public double camPitch = 15.0;
+        public boolean camHasAngles = false;
+        public String camMirrorMode = "auto"; // "auto" | "offset" | "pos"
+        public String camOffset = "0 0 0";
         public double camFov = 75.0;
         public int camFps = 15;
         public String camRes = "256x160";
+        public double camMaxDist = 32.0;
         public String camFilter = "crt";
         public String camLabel = "";
 
@@ -873,9 +877,13 @@ public final class StudioGuiEditor {
             c.camLookAt = camLookAt;
             c.camYaw = camYaw;
             c.camPitch = camPitch;
+            c.camHasAngles = camHasAngles;
+            c.camMirrorMode = camMirrorMode;
+            c.camOffset = camOffset;
             c.camFov = camFov;
             c.camFps = camFps;
             c.camRes = camRes;
+            c.camMaxDist = camMaxDist;
             c.camFilter = camFilter;
             c.camLabel = camLabel;
             c.inputValue = inputValue;
@@ -1195,10 +1203,18 @@ public final class StudioGuiEditor {
         int count = 0;
         for (String line : doc.lines) {
             String s = line.strip();
-            if (s.startsWith("#") || !s.endsWith(":")) continue;
+            if (s.startsWith("#")) continue;
             String lower = s.toLowerCase(Locale.ROOT);
+            boolean isWorld = lower.startsWith("create world screen ") || lower.startsWith("create 3d screen ");
+            if (isWorld) {
+                if (s.endsWith(":") || lower.contains(" mirror") || lower.contains(" camera") || lower.contains(" perspective")) {
+                    count++;
+                }
+                continue;
+            }
+            if (!s.endsWith(":")) continue;
             if (lower.startsWith("open screen ") || lower.startsWith("create hud ")
-                    || lower.startsWith("create world screen ") || lower.startsWith("create 3d screen ")) {
+                    || lower.startsWith("overlay screen ") || lower.startsWith("attach screen ")) {
                 count++;
             }
         }
@@ -1523,9 +1539,14 @@ public final class StudioGuiEditor {
             String lower = expandedHeader.toLowerCase(Locale.ROOT);
             boolean isWorldHdr = lower.startsWith("create world screen ") || lower.startsWith("create 3d screen ");
             boolean isOverlayHdr = lower.startsWith("overlay screen ") || lower.startsWith("attach screen ");
-            if (expandedHeader.endsWith(":") && (lower.startsWith("open screen ") || lower.startsWith("create hud ") || isWorldHdr || isOverlayHdr)) {
+            boolean isInlineWorldPersp = isWorldHdr && !expandedHeader.endsWith(":")
+                    && (lower.contains(" mirror") || lower.contains(" camera") || lower.contains(" perspective"));
+            if ((expandedHeader.endsWith(":") && (lower.startsWith("open screen ") || lower.startsWith("create hud ") || isWorldHdr || isOverlayHdr))
+                    || isInlineWorldPersp) {
                 boolean isHud = lower.startsWith("create hud ");
-                String withoutColon = expandedHeader.substring(0, expandedHeader.length() - 1).strip();
+                String withoutColon = expandedHeader.endsWith(":")
+                        ? expandedHeader.substring(0, expandedHeader.length() - 1).strip()
+                        : expandedHeader.strip();
                 try {
                     List<Token> tokens = Tokenizer.tokenize(withoutColon);
                     int titleTokIdx = isWorldHdr ? 3 : 2;
@@ -1606,6 +1627,18 @@ public final class StudioGuiEditor {
                             parseScreenHeaderOptions(block, tokens, titleTokIdx + 1, withoutColon);
                         }
 
+                        if (isInlineWorldPersp) {
+                            block.bodyStartLine = lineIdx + 1;
+                            block.bodyEndLine = lineIdx + 1;
+                            GuiNode pNode = extractInlineWorldPerspectiveNode(block, tokens, titleTokIdx + 1);
+                            if (pNode != null) {
+                                block.nodes.add(pNode);
+                            }
+                            screens.add(block);
+                            lineIdx++;
+                            continue;
+                        }
+
                         // Находим конец блока open screen по отступу
                         int bodyStart = lineIdx + 1;
                         int bodyEnd = bodyStart;
@@ -1650,6 +1683,122 @@ public final class StudioGuiEditor {
             screens.add(def);
         }
         activeScreenIdx = Math.max(0, Math.min(activeScreenIdx, screens.size() - 1));
+    }
+
+    /** Извлекает встроенный элемент перспективы (mirror / camera) из однострочного create world screen без ':'. */
+    private static GuiNode extractInlineWorldPerspectiveNode(ParsedScreenBlock block, List<Token> tokens, int startIdx) {
+        GuiNode n = new GuiNode();
+        n.x = 0;
+        n.y = 0;
+        n.w = Math.max(64, block.worldResW);
+        n.h = Math.max(64, block.worldResH);
+        n.anchor = Anchor.TOP_LEFT;
+        n.id = "persp_1";
+        n.kind = "camera";
+        n.camMirrorMode = "auto";
+        n.camFps = 20;
+        n.camFov = 75.0;
+        n.camRes = Math.min(1024, Math.max(64, block.worldResW)) + "x" + Math.min(1024, Math.max(64, block.worldResH));
+        n.camFilter = "none";
+        n.camMaxDist = 32.0;
+
+        boolean found = false;
+        boolean inCam = false;
+        for (int ti = startIdx; ti < tokens.size(); ti++) {
+            Token tk = tokens.get(ti);
+            String w = tk.quoted() ? "" : tk.value().toLowerCase(Locale.ROOT);
+            if (w.equals("mirror")) {
+                found = true;
+                inCam = true;
+                n.kind = "mirror";
+                n.camMirrorMode = "auto";
+                if (ti + 1 < tokens.size() && (word(tokens, ti + 1).equals("at") || word(tokens, ti + 1).equals("from"))) {
+                    ti += 2;
+                    n.camMirrorMode = "pos";
+                    if (ti + 2 < tokens.size() && isNumericCoordToken(tokens.get(ti).value())
+                            && isNumericCoordToken(tokens.get(ti + 1).value()) && isNumericCoordToken(tokens.get(ti + 2).value())) {
+                        n.camFrom = tokens.get(ti).value() + " " + tokens.get(ti + 1).value() + " " + tokens.get(ti + 2).value();
+                        ti += 2;
+                    } else if (ti + 1 < tokens.size() && (word(tokens, ti).equals("npc") || word(tokens, ti).equals("player") || word(tokens, ti).equals("entity"))) {
+                        n.camFrom = tokens.get(ti).value() + " \"" + escapeQuotes(tokens.get(ti + 1).value()) + "\"";
+                        ti += 1;
+                    } else if (ti < tokens.size()) {
+                        n.camFrom = tokens.get(ti).value();
+                    }
+                }
+            } else if (w.equals("camera") || w.equals("cam") || w.equals("perspective")) {
+                boolean wasMirror = found && "mirror".equals(n.kind);
+                found = true;
+                inCam = true;
+                if (!wasMirror) {
+                    n.kind = "camera";
+                } else {
+                    n.camMirrorMode = "pos";
+                }
+                int pIdx = ti + 1;
+                if (pIdx < tokens.size() && (word(tokens, pIdx).equals("at") || word(tokens, pIdx).equals("from") || word(tokens, pIdx).equals("to"))) {
+                    pIdx++;
+                }
+                if (pIdx < tokens.size() && word(tokens, pIdx).equals("offset") && pIdx + 3 < tokens.size()) {
+                    n.kind = "mirror";
+                    n.camMirrorMode = "offset";
+                    n.camOffset = tokens.get(pIdx + 1).value() + " " + tokens.get(pIdx + 2).value() + " " + tokens.get(pIdx + 3).value();
+                    ti = pIdx + 3;
+                } else if (pIdx + 2 < tokens.size() && isNumericCoordToken(tokens.get(pIdx).value())
+                        && isNumericCoordToken(tokens.get(pIdx + 1).value()) && isNumericCoordToken(tokens.get(pIdx + 2).value())) {
+                    n.camFrom = tokens.get(pIdx).value() + " " + tokens.get(pIdx + 1).value() + " " + tokens.get(pIdx + 2).value();
+                    ti = pIdx + 2;
+                } else if (pIdx + 1 < tokens.size() && (word(tokens, pIdx).equals("npc") || word(tokens, pIdx).equals("player") || word(tokens, pIdx).equals("entity"))) {
+                    n.camFrom = tokens.get(pIdx).value() + " \"" + escapeQuotes(tokens.get(pIdx + 1).value()) + "\"";
+                    ti = pIdx + 1;
+                } else if (pIdx < tokens.size() && !word(tokens, pIdx).equals("fps") && !word(tokens, pIdx).equals("fov")
+                        && !word(tokens, pIdx).equals("res") && !word(tokens, pIdx).equals("cam_res")
+                        && !word(tokens, pIdx).equals("filter") && !word(tokens, pIdx).equals("label")) {
+                    n.camFrom = tokens.get(pIdx).value();
+                    ti = pIdx;
+                }
+            } else if ((w.equals("offset") || w.equals("cam_offset") || w.equals("cam-offset")
+                    || w.equals("mirror_offset") || w.equals("mirror-offset")) && ti + 3 < tokens.size()) {
+                found = true;
+                inCam = true;
+                n.kind = "mirror";
+                n.camMirrorMode = "offset";
+                n.camOffset = tokens.get(ti + 1).value() + " " + tokens.get(ti + 2).value() + " " + tokens.get(ti + 3).value();
+                ti += 3;
+            } else if (inCam && w.equals("looking")) {
+                int sIdx = (ti + 1 < tokens.size() && word(tokens, ti + 1).equals("at")) ? ti + 2 : ti + 1;
+                if (sIdx + 1 < tokens.size() && (word(tokens, sIdx).equals("npc") || word(tokens, sIdx).equals("player") || word(tokens, sIdx).equals("entity"))) {
+                    n.camLookAt = tokens.get(sIdx).value() + " \"" + escapeQuotes(tokens.get(sIdx + 1).value()) + "\"";
+                    ti = sIdx + 1;
+                } else if (sIdx + 2 < tokens.size() && isNumericCoordToken(tokens.get(sIdx).value())
+                        && isNumericCoordToken(tokens.get(sIdx + 1).value()) && isNumericCoordToken(tokens.get(sIdx + 2).value())) {
+                    n.camLookAt = tokens.get(sIdx).value() + " " + tokens.get(sIdx + 1).value() + " " + tokens.get(sIdx + 2).value();
+                    ti = sIdx + 2;
+                } else if (sIdx < tokens.size()) {
+                    n.camLookAt = tokens.get(sIdx).value();
+                    ti = sIdx;
+                }
+            } else if ((w.equals("cam_yaw") || (inCam && w.equals("yaw"))) && ti + 1 < tokens.size()) {
+                n.camYaw = parseDoubleSafe(tokens.get(++ti).value(), 0.0);
+                n.camHasAngles = true;
+            } else if ((w.equals("cam_pitch") || (inCam && w.equals("pitch"))) && ti + 1 < tokens.size()) {
+                n.camPitch = parseDoubleSafe(tokens.get(++ti).value(), 0.0);
+                n.camHasAngles = true;
+            } else if (w.equals("fov") && ti + 1 < tokens.size()) {
+                n.camFov = Math.max(25.0, Math.min(130.0, parseDoubleSafe(tokens.get(++ti).value(), 75.0)));
+            } else if (w.equals("fps") && ti + 1 < tokens.size()) {
+                n.camFps = Math.max(1, Math.min(60, parseIntSafe(tokens.get(++ti).value(), 20)));
+            } else if ((w.equals("cam_res") || w.equals("cam-res") || (inCam && (w.equals("res") || w.equals("resolution")))) && ti + 1 < tokens.size()) {
+                n.camRes = tokens.get(++ti).value().strip();
+            } else if (w.equals("filter") && ti + 1 < tokens.size()) {
+                n.camFilter = tokens.get(++ti).value().strip().toLowerCase(Locale.ROOT);
+            } else if (w.equals("label") && ti + 1 < tokens.size()) {
+                n.camLabel = tokens.get(++ti).value();
+            } else if ((w.equals("cam_distance") || w.equals("cam_range")) && ti + 1 < tokens.size()) {
+                n.camMaxDist = Math.max(4.0, Math.min(64.0, parseDoubleSafe(tokens.get(++ti).value(), 32.0)));
+            }
+        }
+        return found ? n : null;
     }
 
     private static void parseScreenHeaderOptions(ParsedScreenBlock block, List<Token> tokens, int startIdx, String withoutColon) {
@@ -1783,12 +1932,28 @@ public final class StudioGuiEditor {
                 } else if ((w.equals("anim_ease") || w.equals("ease")) && ti + 1 < tokens.size()) {
                     mode = 0;
                     block.animEase = UiAnimEngine.normalizeEase(tokens.get(++ti).value());
+                } else if (w.equals("mirror") || w.equals("camera") || w.equals("cam") || w.equals("perspective")
+                        || w.equals("offset") || w.equals("cam_offset") || w.equals("cam-offset")
+                        || w.equals("mirror_offset") || w.equals("mirror-offset")
+                        || w.equals("looking") || w.equals("fov") || w.equals("fps")
+                        || w.equals("cam_res") || w.equals("cam-res") || w.equals("filter")
+                        || w.equals("label") || w.equals("cam_distance") || w.equals("cam_range")
+                        || w.equals("cam_yaw") || w.equals("cam_pitch")) {
+                    // Не заглатываем параметры встроенной перспективы (mirror/camera) в pos/rot экрана!
+                    mode = 0;
+                    if ((w.equals("fov") || w.equals("fps") || w.equals("cam_res") || w.equals("cam-res")
+                            || w.equals("filter") || w.equals("label") || w.equals("cam_distance")
+                            || w.equals("cam_range") || w.equals("cam_yaw") || w.equals("cam_pitch"))
+                            && ti + 1 < tokens.size()) {
+                        ti++;
+                    }
                 } else if (mode == 1) {
                     posSb.append(' ').append(rawTok);
                 } else if (mode == 2) {
                     rotSb.append(' ').append(rawTok);
                 }
             }
+            if (block.worldRotClause == null) block.worldRotClause = "";
             block.worldPosClause = posSb.isEmpty() ? "at location of player ~~ vector(0, 1.65, 3.5)" : posSb.toString().strip();
             block.worldRotClause = rotSb.toString().strip();
             return;
@@ -2864,7 +3029,7 @@ public final class StudioGuiEditor {
                         }
                     }
                 }
-                case "camera", "cam", "monitor", "cctv", "mirror" -> {
+                case "camera", "cam", "monitor", "cctv", "mirror", "perspective", "persp" -> {
                     boolean isMir = kind.equals("mirror");
                     n.kind = isMir ? "mirror" : "camera";
                     n.w = isMir ? 110 : 120;
@@ -2872,6 +3037,7 @@ public final class StudioGuiEditor {
                     n.camFps = isMir ? 20 : 15;
                     n.camRes = isMir ? "256x256" : "256x160";
                     n.camFilter = isMir ? "none" : "crt";
+                    n.camMirrorMode = "auto";
                     idx = 1;
                     if (t.size() > 1 && t.get(1).quoted()) {
                         n.id = t.get(1).value();
@@ -3157,10 +3323,14 @@ public final class StudioGuiEditor {
                     }
                     case "from" -> {
                         if ("camera".equals(n.kind) || "mirror".equals(n.kind)) {
+                            if ("mirror".equals(n.kind)) n.camMirrorMode = "pos";
                             if (idx + 3 < t.size() && !t.get(idx + 1).quoted() && !t.get(idx + 2).quoted() && !t.get(idx + 3).quoted()
                                     && isNumericCoordToken(t.get(idx + 1).value()) && isNumericCoordToken(t.get(idx + 2).value()) && isNumericCoordToken(t.get(idx + 3).value())) {
                                 n.camFrom = t.get(idx + 1).value() + " " + t.get(idx + 2).value() + " " + t.get(idx + 3).value();
                                 idx += 4;
+                            } else if (idx + 2 < t.size() && (word(t, idx + 1).equals("npc") || word(t, idx + 1).equals("player") || word(t, idx + 1).equals("entity"))) {
+                                n.camFrom = t.get(idx + 1).value() + " \"" + escapeQuotes(t.get(idx + 2).value()) + "\"";
+                                idx += 3;
                             } else if (idx + 1 < t.size()) {
                                 n.camFrom = t.get(idx + 1).value();
                                 idx += 2;
@@ -3631,7 +3801,7 @@ public final class StudioGuiEditor {
                     case "yaw", "rotate", "rotation" -> {
                         if (idx + 1 < t.size()) {
                             double rv = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
-                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camYaw = rv;
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) { n.camYaw = rv; n.camHasAngles = true; }
                             else if ("entity".equals(n.kind) || "player".equals(n.kind)) n.entYaw = rv;
                             else n.rotation = rv;
                         }
@@ -3640,21 +3810,56 @@ public final class StudioGuiEditor {
                     case "pitch" -> {
                         if (idx + 1 < t.size()) {
                             double pv = parseDoubleSafe(t.get(idx + 1).value(), 0.0);
-                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) n.camPitch = pv;
+                            if ("camera".equals(n.kind) || "mirror".equals(n.kind)) { n.camPitch = pv; n.camHasAngles = true; }
                             else n.entPitch = pv;
                         }
                         idx += 2;
                     }
                     case "fov" -> {
-                        if (idx + 1 < t.size()) n.camFov = Math.max(20.0, Math.min(120.0, parseDoubleSafe(t.get(idx + 1).value(), 75.0)));
+                        if (idx + 1 < t.size()) n.camFov = Math.max(25.0, Math.min(130.0, parseDoubleSafe(t.get(idx + 1).value(), 75.0)));
                         idx += 2;
                     }
-                    case "res", "resolution" -> {
+                    case "res", "resolution", "cam_res", "cam-res" -> {
                         if (idx + 1 < t.size()) n.camRes = t.get(idx + 1).value().strip();
                         idx += 2;
                     }
-                    case "filter" -> {
-                        if (idx + 1 < t.size()) n.camFilter = t.get(idx + 1).value().strip().toLowerCase(Locale.ROOT);
+                    case "distance", "range", "max_distance", "max-distance" -> {
+                        if (idx + 1 < t.size()) n.camMaxDist = Math.max(4.0, Math.min(64.0, parseDoubleSafe(t.get(idx + 1).value(), 32.0)));
+                        idx += 2;
+                    }
+                    case "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset" -> {
+                        if (idx + 3 < t.size()) {
+                            n.camOffset = t.get(idx + 1).value() + " " + t.get(idx + 2).value() + " " + t.get(idx + 3).value();
+                            n.camMirrorMode = "offset";
+                            idx += 4;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    case "cam", "cam_pos", "cam-pos", "camera" -> {
+                        int pIdx = idx + 1;
+                        if (pIdx < t.size() && (word(t, pIdx).equals("at") || word(t, pIdx).equals("from"))) pIdx++;
+                        if ("mirror".equals(n.kind)) n.camMirrorMode = "pos";
+                        if (pIdx + 2 < t.size() && isNumericCoordToken(t.get(pIdx).value()) && isNumericCoordToken(t.get(pIdx + 1).value()) && isNumericCoordToken(t.get(pIdx + 2).value())) {
+                            n.camFrom = t.get(pIdx).value() + " " + t.get(pIdx + 1).value() + " " + t.get(pIdx + 2).value();
+                            idx = pIdx + 3;
+                        } else if (pIdx + 1 < t.size() && (word(t, pIdx).equals("npc") || word(t, pIdx).equals("player") || word(t, pIdx).equals("entity"))) {
+                            n.camFrom = t.get(pIdx).value() + " \"" + escapeQuotes(t.get(pIdx + 1).value()) + "\"";
+                            idx = pIdx + 2;
+                        } else if (pIdx < t.size()) {
+                            n.camFrom = t.get(pIdx).value();
+                            idx = pIdx + 1;
+                        } else {
+                            idx++;
+                        }
+                    }
+                    case "filter", "mode" -> {
+                        if (idx + 1 < t.size()) {
+                            String fv = t.get(idx + 1).value().strip().toLowerCase(Locale.ROOT);
+                            if ("mirror".equals(fv)) n.kind = "mirror";
+                            else if ("camera".equals(fv) || "cctv".equals(fv)) n.kind = "camera";
+                            else n.camFilter = fv;
+                        }
                         idx += 2;
                     }
                     case "looking" -> {
@@ -5189,7 +5394,18 @@ public final class StudioGuiEditor {
                 boolean isMir = "mirror".equals(n.kind);
                 sb.append(isMir ? "mirror" : "camera");
                 if (!n.id.isEmpty()) sb.append(" \"").append(escapeQuotes(n.id)).append("\"");
-                if (!isMir) {
+                if (isMir) {
+                    if ("offset".equals(n.camMirrorMode) && n.camOffset != null && !n.camOffset.isBlank()) {
+                        sb.append(" offset ").append(n.camOffset.strip());
+                    } else if ("pos".equals(n.camMirrorMode) && n.camFrom != null && !n.camFrom.isBlank()) {
+                        sb.append(" camera at ").append(n.camFrom.strip());
+                    }
+                    if (n.camLookAt != null && !n.camLookAt.isBlank()) {
+                        sb.append(" looking at ").append(n.camLookAt.strip());
+                    } else if (n.camHasAngles && !"auto".equals(n.camMirrorMode)) {
+                        sb.append(" yaw ").append(fmtNum(n.camYaw)).append(" pitch ").append(fmtNum(n.camPitch));
+                    }
+                } else {
                     String cf = (n.camFrom == null || n.camFrom.isBlank()) ? "0 70 0" : n.camFrom.strip();
                     sb.append(" from ").append(cf);
                     if (n.camLookAt != null && !n.camLookAt.isBlank()) {
@@ -5201,6 +5417,7 @@ public final class StudioGuiEditor {
                 sb.append(" fov ").append(fmtNum(n.camFov));
                 sb.append(" fps ").append(Math.max(1, Math.min(60, n.camFps)));
                 if (n.camRes != null && !n.camRes.isBlank()) sb.append(" res ").append(n.camRes.strip());
+                if (Math.abs(n.camMaxDist - 32.0) > 0.5) sb.append(" distance ").append(fmtNum(n.camMaxDist));
                 if (n.camFilter != null && !n.camFilter.isBlank() && !"none".equalsIgnoreCase(n.camFilter)) {
                     sb.append(" filter ").append(n.camFilter.strip().toLowerCase(Locale.ROOT));
                 }
@@ -5886,28 +6103,58 @@ public final class StudioGuiEditor {
                 if (n.camRes != null) {
                     Matcher m = SIZE_PAT.matcher(n.camRes.strip());
                     if (m.matches()) {
-                        rw = Math.max(32, Math.min(512, Integer.parseInt(m.group(1))));
-                        rh = Math.max(32, Math.min(512, Integer.parseInt(m.group(2))));
+                        rw = Math.max(64, Math.min(1024, Integer.parseInt(m.group(1))));
+                        rh = Math.max(64, Math.min(1024, Integer.parseInt(m.group(2))));
                     }
                 }
-                double cx = 0, cy = 70, cz = 0;
-                if (n.camFrom != null) {
-                    String[] p = n.camFrom.strip().split("\\s+");
+                String src = "";
+                double cx = 0, cy = isMir ? 0 : 70, cz = 0;
+                boolean hasAng = !isMir || n.camHasAngles;
+                if (isMir && "offset".equals(n.camMirrorMode)) {
+                    src = com.scriptcraft.screen.CameraElement.MIRROR_OFFSET_SRC;
+                    String[] p = (n.camOffset == null ? "0 0 0" : n.camOffset.strip()).split("\\s+");
                     if (p.length >= 3) {
+                        cx = parseDoubleSafe(p[0], 0);
+                        cy = parseDoubleSafe(p[1], 0);
+                        cz = parseDoubleSafe(p[2], 0);
+                    }
+                } else if (!isMir || "pos".equals(n.camMirrorMode)) {
+                    String cf = n.camFrom == null ? "" : n.camFrom.strip();
+                    String[] p = cf.split("\\s+");
+                    if (p.length >= 3 && isNumericCoordToken(p[0]) && isNumericCoordToken(p[1]) && isNumericCoordToken(p[2])) {
                         cx = parseDoubleSafe(p[0], 0);
                         cy = parseDoubleSafe(p[1], 70);
                         cz = parseDoubleSafe(p[2], 0);
+                        if (isMir) src = com.scriptcraft.screen.CameraElement.MIRROR_POS_SRC;
+                    } else if (!cf.isEmpty()) {
+                        String normSrc = cf.replace("\"", "").replaceFirst("(?i)^(npc|player|entity)\\s+", "$1:");
+                        src = isMir ? (com.scriptcraft.screen.CameraElement.MIRROR_ENT_PREFIX + normSrc) : normSrc;
+                    }
+                }
+                boolean hasLookCoords = false;
+                double lx = 0, ly = 0, lz = 0;
+                String lookTgt = "";
+                if (n.camLookAt != null && !n.camLookAt.isBlank()) {
+                    String lk = n.camLookAt.strip();
+                    String[] lp = lk.split("\\s+");
+                    if (lp.length >= 3 && isNumericCoordToken(lp[0]) && isNumericCoordToken(lp[1]) && isNumericCoordToken(lp[2])) {
+                        hasLookCoords = true;
+                        lx = parseDoubleSafe(lp[0], 0);
+                        ly = parseDoubleSafe(lp[1], 0);
+                        lz = parseDoubleSafe(lp[2], 0);
+                    } else {
+                        lookTgt = lk.replace("\"", "").replaceFirst("(?i)^(npc|player|entity)\\s+", "$1:");
                     }
                 }
                 String filt = (n.camFilter == null || n.camFilter.isBlank()) ? "none" : n.camFilter.strip().toLowerCase(Locale.ROOT);
-                String lbl = (n.camLabel != null && !n.camLabel.isBlank()) ? n.camLabel : (isMir ? "MIRROR" : (n.id.isEmpty() ? "CAM" : n.id.toUpperCase(Locale.ROOT)));
+                String lbl = (n.camLabel != null && !n.camLabel.isBlank()) ? n.camLabel : "";
                 yield new com.scriptcraft.screen.CameraElement(
                         layout,
                         isMir ? com.scriptcraft.screen.CameraElement.MODE_MIRROR : com.scriptcraft.screen.CameraElement.MODE_CAMERA,
-                        "", cx, cy, cz,
-                        (float) n.camYaw, (float) n.camPitch, true,
-                        false, 0, 0, 0, n.camLookAt == null ? "" : n.camLookAt,
-                        (float) n.camFov, Math.max(1, n.camFps), rw, rh, filt, 64f, lbl, packed);
+                        src, cx, cy, cz,
+                        (float) n.camYaw, (float) n.camPitch, hasAng,
+                        hasLookCoords, lx, ly, lz, lookTgt,
+                        (float) n.camFov, Math.max(1, Math.min(60, n.camFps)), rw, rh, filt, (float) n.camMaxDist, lbl, packed);
             }
             case "list" -> {
                 String pHdr = ScreenMeta.pack(n.id, false, n.listNoScrollbar ? "noslider" : "", false,
@@ -6908,8 +7155,7 @@ public final class StudioGuiEditor {
                         {"list", "List", tr("Продвинутый список со строками, боксами и 3D-виджетами", "Rich scrollable list"), "rows scroll список таблица"},
                         {"player", "3D Player", tr("3D-игрок со скином (по нику, URL или из ресурсов)", "3D Player / skin render"), "skin avatar игрок скин 3d"},
                         {"entity", "3D Entity", tr("3D-рендер сущности / моба с вращением и взглядом", "3D Entity / Mob render"), "mob model моб сущность 3d"},
-                        {"camera", "CCTV Cam", tr("Живая PiP-камера наблюдения на 3D-экране (v1.5.6)", "Live PiP CCTV camera feed on 3D World Screen (v1.5.6)"), "camera cctv monitor pip камера монитор наблюдение 3d"},
-                        {"mirror", "Mirror", tr("Живое плоское зеркало на 3D-экране (v1.5.6)", "Live planar mirror on 3D World Screen (v1.5.6)"), "mirror reflection pip зеркало отражение 3d"}
+                        {"perspective", tr("Перспектива", "Perspective"), tr("Живая перспектива (камера наблюдения или зеркало) с предпросмотром и настройками", "Live perspective (CCTV camera or planar mirror) with live preview & full settings"), "perspective camera mirror cctv monitor reflection pip перспектива камера зеркало монитор отражение 3d"}
                 }
         };
         String[] catHeaders = {
@@ -7499,8 +7745,8 @@ public final class StudioGuiEditor {
             case "list" -> "Lst";
             case "entity" -> "Ent";
             case "player" -> "Plr";
-            case "camera" -> "Cam";
-            case "mirror" -> "Mir";
+            case "camera" -> tr("Прсп·К", "Prsp·C");
+            case "mirror" -> tr("Прсп·З", "Prsp·M");
             default -> "Raw";
         };
     }
@@ -8780,12 +9026,46 @@ public final class StudioGuiEditor {
             case "camera", "mirror" -> {
                 boolean isMir = "mirror".equals(n.kind);
                 drawDockBtn(g, font, mx, my, cx, cy, half, 14, tr("📹 Камера", "📹 Camera"),
-                        "cam_mode:camera", tr("Режим CCTV-камеры", "CCTV camera mode"), !isMir, inspectorHits);
+                        "cam_mode:camera", tr("Режим камеры наблюдения (CCTV)", "CCTV camera perspective mode"), !isMir, inspectorHits);
                 drawDockBtn(g, font, mx, my, cx + half + 4, cy, cw - half - 4, 14, tr("🪞 Зеркало", "🪞 Mirror"),
-                        "cam_mode:mirror", tr("Режим плоского зеркала", "Planar mirror mode"), isMir, inspectorHits);
+                        "cam_mode:mirror", tr("Режим плоского зеркала", "Planar mirror perspective mode"), isMir, inspectorHits);
                 cy += 17;
 
-                if (!isMir) {
+                boolean liveOn = ClientPiPCameraEngine.isStudioLivePreview();
+                drawDockBtn(g, font, mx, my, cx, cy, cw, 14,
+                        liveOn ? tr("👁 Живое превью: ВКЛ", "👁 Live Preview: ON") : tr("👁 Живое превью: ВЫКЛ", "👁 Live Preview: OFF"),
+                        "cam_live_toggle", tr("Включить или выключить живой 3D-предпросмотр перспективы на холсте",
+                                "Toggle live 3D perspective preview directly on the editor canvas"), liveOn, inspectorHits);
+                cy += 17;
+
+                if (isMir) {
+                    int mThird = (cw - 4) / 3;
+                    String mm = n.camMirrorMode == null ? "auto" : n.camMirrorMode;
+                    drawDockBtn(g, font, mx, my, cx, cy, mThird, 13, tr("Авто", "Auto"), "cam_mir_mode:auto",
+                            tr("Физическое отражение от плоскости зеркала", "Physical planar reflection"), "auto".equals(mm), inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + mThird + 2, cy, mThird, 13, tr("Смещ.", "Offset"), "cam_mir_mode:offset",
+                            tr("Смещение камеры зеркала (dx dy dz: вправо вверх вперёд)", "Mirror camera local offset (dx dy dz)"), "offset".equals(mm), inspectorHits);
+                    drawDockBtn(g, font, mx, my, cx + (mThird + 2) * 2, cy, cw - (mThird + 2) * 2, 13, tr("Точка", "Point"), "cam_mir_mode:pos",
+                            tr("Явные мировые координаты камеры зеркала", "Explicit world camera coordinates"), "pos".equals(mm), inspectorHits);
+                    cy += 16;
+
+                    if ("offset".equals(mm)) {
+                        g.drawString(font, "Off:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 28, cy, cw - 28, "camOffset", n.camOffset, inspectorHits) + 3;
+                        g.drawString(font, "Look:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "camLookAt", n.camLookAt, inspectorHits) + 3;
+                        cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Yaw", "camYaw", (int) Math.round(n.camYaw), "Pit", "camPitch", (int) Math.round(n.camPitch)) + 3;
+                    } else if ("pos".equals(mm)) {
+                        g.drawString(font, "Pos:", cx, cy + 3, MUTED, false);
+                        drawField(g, font, mx, my, cx + 28, cy, cw - 52, "camFrom", n.camFrom, inspectorHits);
+                        drawDockBtn(g, font, mx, my, cx + cw - 22, cy, 22, 15, "📍", "cam_here",
+                                tr("Подставить мои текущие координаты и взгляд", "Fill from my current position & look"), false, inspectorHits);
+                        cy += 18;
+                        g.drawString(font, "Look:", cx, cy + 3, MUTED, false);
+                        cy = drawField(g, font, mx, my, cx + 30, cy, cw - 30, "camLookAt", n.camLookAt, inspectorHits) + 3;
+                        cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "Yaw", "camYaw", (int) Math.round(n.camYaw), "Pit", "camPitch", (int) Math.round(n.camPitch)) + 3;
+                    }
+                } else {
                     g.drawString(font, "From:", cx, cy + 3, MUTED, false);
                     drawField(g, font, mx, my, cx + 30, cy, cw - 54, "camFrom", n.camFrom, inspectorHits);
                     drawDockBtn(g, font, mx, my, cx + cw - 22, cy, 22, 15, "📍", "cam_here",
@@ -8797,8 +9077,10 @@ public final class StudioGuiEditor {
                 }
                 cy = drawStepperRow(g, font, mx, my, cx, cy, cw, "FOV", "camFov", (int) Math.round(n.camFov), "FPS", "camFps", n.camFps) + 3;
                 drawLabeledCompactField(g, font, mx, my, cx, cy, half, "Res", "camRes", n.camRes, inspectorHits);
-                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Lbl", "camLabel", n.camLabel, inspectorHits);
+                drawLabeledCompactField(g, font, mx, my, cx + half + 4, cy, cw - half - 4, "Dst", "camMaxDist", fmtNum(n.camMaxDist), inspectorHits);
                 cy += 17;
+                g.drawString(font, "Lbl:", cx, cy + 3, MUTED, false);
+                cy = drawField(g, font, mx, my, cx + 26, cy, cw - 26, "camLabel", n.camLabel, inspectorHits) + 3;
 
                 String curF = n.camFilter == null ? "none" : n.camFilter.strip().toLowerCase(Locale.ROOT);
                 String[][] fOpts = {{"none", "Off"}, {"crt", "CRT"}, {"nightvision", "NV"}, {"thermal", "Thrm"}, {"gray", "Gray"}};
@@ -12109,6 +12391,16 @@ public final class StudioGuiEditor {
             syncLiveIfNeeded(doc);
             return;
         }
+        if ("cam_live_toggle".equals(id)) {
+            ClientPiPCameraEngine.setStudioLivePreview(!ClientPiPCameraEngine.isStudioLivePreview());
+            return;
+        }
+        if (id.startsWith("cam_mir_mode:") && sel != null) {
+            pushUndo();
+            sel.camMirrorMode = id.substring("cam_mir_mode:".length());
+            syncLiveIfNeeded(doc);
+            return;
+        }
         if (id.startsWith("cam_filter:") && sel != null) {
             pushUndo();
             sel.camFilter = id.substring("cam_filter:".length());
@@ -12123,7 +12415,9 @@ public final class StudioGuiEditor {
                 sel.camFrom = String.format(Locale.ROOT, "%.1f %.1f %.1f", eye.x, eye.y, eye.z);
                 sel.camYaw = Math.round(mc.player.getYRot());
                 sel.camPitch = Math.round(mc.player.getXRot());
+                sel.camHasAngles = true;
                 sel.camLookAt = "";
+                if ("mirror".equals(sel.kind)) sel.camMirrorMode = "pos";
                 syncLiveIfNeeded(doc);
             }
             return;
@@ -12993,14 +13287,17 @@ public final class StudioGuiEditor {
                 n.h = EntityElement.DEFAULT_HEIGHT;
                 n.entSpinSpeed = 35.0;
             }
-            case "camera" -> {
-                n.w = 120;
-                n.h = 80;
+            case "camera", "perspective" -> {
+                n.kind = "camera";
+                n.w = 130;
+                n.h = 84;
                 n.camFov = 75.0;
-                n.camFps = 15;
-                n.camRes = "256x160";
-                n.camFilter = "crt";
+                n.camFps = 20;
+                n.camRes = "320x200";
+                n.camMaxDist = 32.0;
+                n.camFilter = "none";
                 n.camLabel = "CAM-01";
+                n.camHasAngles = true;
                 Minecraft mc = Minecraft.getInstance();
                 if (mc != null && mc.player != null) {
                     net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition(1.0f);
@@ -13013,8 +13310,10 @@ public final class StudioGuiEditor {
                 n.w = 110;
                 n.h = 110;
                 n.camFov = 75.0;
-                n.camFps = 20;
-                n.camRes = "256x256";
+                n.camFps = 30;
+                n.camRes = "512x512";
+                n.camMaxDist = 32.0;
+                n.camMirrorMode = "auto";
                 n.camFilter = "none";
                 n.camLabel = "";
             }
@@ -13280,12 +13579,14 @@ public final class StudioGuiEditor {
             case "entWeapon" -> n.entWeapon;
             case "entHelmet" -> n.entHelmet;
             case "camFrom" -> n.camFrom;
+            case "camOffset" -> n.camOffset;
             case "camLookAt" -> n.camLookAt;
             case "camYaw" -> Integer.toString((int) Math.round(n.camYaw));
             case "camPitch" -> Integer.toString((int) Math.round(n.camPitch));
             case "camFov" -> Integer.toString((int) Math.round(n.camFov));
             case "camFps" -> Integer.toString(n.camFps);
             case "camRes" -> n.camRes;
+            case "camMaxDist" -> fmtNum(n.camMaxDist);
             case "camLabel" -> n.camLabel;
             case "r_text", "r_mid", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize",
                     "r_rowColor", "r_rowGrad", "r_rowBorder", "r_rowAccent", "r_rowHover", "r_rowRadius", "r_textSpeed",
@@ -13577,12 +13878,14 @@ public final class StudioGuiEditor {
             case "entWeapon" -> n.entWeapon = raw.strip();
             case "entHelmet" -> n.entHelmet = raw.strip();
             case "camFrom" -> n.camFrom = raw.strip();
+            case "camOffset" -> { n.camOffset = raw.strip(); n.camMirrorMode = "offset"; }
             case "camLookAt" -> n.camLookAt = raw.strip();
-            case "camYaw" -> n.camYaw = parseDoubleSafe(raw, n.camYaw);
-            case "camPitch" -> n.camPitch = Math.max(-90, Math.min(90, parseDoubleSafe(raw, n.camPitch)));
-            case "camFov" -> n.camFov = Math.max(20, Math.min(120, parseDoubleSafe(raw, n.camFov)));
+            case "camYaw" -> { n.camYaw = parseDoubleSafe(raw, n.camYaw); n.camHasAngles = true; }
+            case "camPitch" -> { n.camPitch = Math.max(-90, Math.min(90, parseDoubleSafe(raw, n.camPitch))); n.camHasAngles = true; }
+            case "camFov" -> n.camFov = Math.max(25, Math.min(130, parseDoubleSafe(raw, n.camFov)));
             case "camFps" -> n.camFps = Math.max(1, Math.min(60, parseIntSafe(raw, n.camFps)));
             case "camRes" -> n.camRes = raw.strip();
+            case "camMaxDist" -> n.camMaxDist = Math.max(4, Math.min(64, parseDoubleSafe(raw, n.camMaxDist)));
             case "camLabel" -> n.camLabel = raw;
             case "r_text", "r_mid", "r_right", "r_icon", "r_head", "r_badge", "r_bar", "r_btn", "r_run", "r_hsnd", "r_hrun", "r_tooltip", "r_width", "r_height", "r_fontSize",
                     "r_rowRadius", "r_textSpeed", "rc_radius", "rc_pad" -> {

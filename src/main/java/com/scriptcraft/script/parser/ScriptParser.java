@@ -2662,6 +2662,37 @@ public final class ScriptParser {
                     }
                 }
             }
+            if (w0.equals("nametag") || w0.equals("nametags") || w0.equals("nameplate")
+                    || w0.equals("shadow") || w0.equals("shadows")) {
+                boolean isShadowCond = w0.startsWith("shadow");
+                int cur = i + 1;
+                if (word(t, cur).equals("of") || word(t, cur).equals("for")) cur++;
+                TargetParser.ParsedEntity entP = TargetParser.parseEntity(t, cur);
+                if (entP != null) {
+                    int nx = entP.end();
+                    if (word(t, nx).equals("is")) {
+                        boolean neg = word(t, nx + 1).equals("not");
+                        int stIdx = neg ? nx + 2 : nx + 1;
+                        String stW = word(t, stIdx);
+                        if (stW.equals("hidden") || stW.equals("invisible") || stW.equals("off")
+                                || stW.equals("visible") || stW.equals("shown") || stW.equals("on")) {
+                            boolean checkVisible = stW.equals("visible") || stW.equals("shown") || stW.equals("on");
+                            boolean finalNeg = checkVisible ? !neg : neg;
+                            int endIdx = stIdx + 1;
+                            Target viewer = null;
+                            if ((word(t, endIdx).equals("for") || word(t, endIdx).equals("from") || word(t, endIdx).equals("to"))
+                                    && endIdx + 1 < t.size()) {
+                                TargetParser.Parsed vp = TargetParser.parse(t, endIdx + 1);
+                                if (vp != null) {
+                                    viewer = vp.target();
+                                    endIdx = vp.end();
+                                }
+                            }
+                            return new ParsedCond(new Condition.EntityVisibilityHidden(entP.target(), isShadowCond, viewer, finalNeg), finish(t, endIdx));
+                        }
+                    }
+                }
+            }
             if (w0.equals("world") || w0.equals("schematic")) {
                 boolean isWScr = w0.equals("world") && word(t, i + 1).equals("screen");
                 int argIdx = isWScr ? i + 2 : i + 1;
@@ -5067,6 +5098,10 @@ public final class ScriptParser {
                 return parseCustomParticleAction(t, "stop", nextIdx);
             }
             return new com.scriptcraft.script.runtime.V144Actions.CustomParticleAction("clear", null, null, null, null, null, null, null);
+        }
+        if ((head.equals("show") || head.equals("hide") || head.equals("reset"))
+                && isEntityVisibilityCommand(t)) {
+            return parseEntityVisibilityAction(t, head);
         }
         if ((head.equals("show") || head.equals("hide"))
                 && (word(t, 1).equals("region") || word(t, 1).equals("regions"))
@@ -7860,7 +7895,7 @@ public final class ScriptParser {
                     idx = 2;
                 }
             }
-            case "camera", "cam", "monitor", "cctv", "mirror" -> {
+            case "camera", "cam", "monitor", "cctv", "mirror", "perspective", "persp" -> {
                 boolean isMirrorKind = kind.equals("mirror");
                 kind = "camera";
                 main = isMirrorKind ? "mirror" : "camera";
@@ -8332,9 +8367,9 @@ public final class ScriptParser {
                 }
                 case "res", "resolution", "cam_res", "cam-res" -> {
                     Matcher m = SIZE.matcher(idx + 1 < t.size() ? t.get(idx + 1).value() : "");
-                    if (!m.matches()) throw new ParseException("нужно: res ШИРИНАxВЫСОТА, например res 256x160");
-                    camResW = Math.max(64, Math.min(512, Integer.parseInt(m.group(1))));
-                    camResH = Math.max(64, Math.min(512, Integer.parseInt(m.group(2))));
+                    if (!m.matches()) throw new ParseException("нужно: res ШИРИНАxВЫСОТА, например res 512x512");
+                    camResW = Math.max(64, Math.min(1024, Integer.parseInt(m.group(1))));
+                    camResH = Math.max(64, Math.min(1024, Integer.parseInt(m.group(2))));
                     idx += 2;
                 }
                 case "filter", "mode", "effect" -> {
@@ -8954,7 +8989,7 @@ public final class ScriptParser {
                 case "fps" -> {
                     int fVal = Math.max(1, Math.min(60, parseInt(idx + 1 < t.size() ? t.get(idx + 1).value() : "8")));
                     if (kind.equals("camera")) {
-                        camFps = Math.max(1, Math.min(30, fVal));
+                        camFps = Math.max(1, Math.min(60, fVal));
                     } else {
                         spriteFps = fVal;
                     }
@@ -14811,6 +14846,8 @@ public final class ScriptParser {
         boolean camIsMirror = false;
         boolean camMirrorOffset = false;
         boolean inCamClause = false;
+        boolean camResExplicit = false;
+        boolean resExplicit = false;
         Expression camSrcPlace = null, camX = null, camY = null, camZ = null;
         Expression camYawE = null, camPitchE = null;
         Expression camLookPlace = null, camLookX = null, camLookY = null, camLookZ = null;
@@ -14996,17 +15033,18 @@ public final class ScriptParser {
                     idx += 2;
                 }
                 case "fps" -> {
-                    if (idx + 1 >= t.size()) throw new ParseException("нужно: fps <1..30>");
-                    camFps = Math.max(1, Math.min(30, parseInt(t.get(idx + 1).value())));
+                    if (idx + 1 >= t.size()) throw new ParseException("нужно: fps <1..60>");
+                    camFps = Math.max(1, Math.min(60, parseInt(t.get(idx + 1).value())));
                     idx += 2;
                 }
                 case "cam_res", "cam-res" -> {
                     if (idx + 1 >= t.size() || !t.get(idx + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
-                        throw new ParseException("нужно: cam_res ШИРИНАxВЫСОТА, например cam_res 320x200");
+                        throw new ParseException("нужно: cam_res ШИРИНАxВЫСОТА, например cam_res 512x512");
                     }
                     String[] sp = t.get(idx + 1).value().toLowerCase(Locale.ROOT).split("x", 2);
-                    camResW = Math.max(64, Math.min(512, (int) Math.round(parseDouble(sp[0]))));
-                    camResH = Math.max(64, Math.min(512, (int) Math.round(parseDouble(sp[1]))));
+                    camResW = Math.max(64, Math.min(1024, (int) Math.round(parseDouble(sp[0]))));
+                    camResH = Math.max(64, Math.min(1024, (int) Math.round(parseDouble(sp[1]))));
+                    camResExplicit = true;
                     idx += 2;
                 }
                 case "filter" -> {
@@ -15037,11 +15075,24 @@ public final class ScriptParser {
                 }
                 case "resolution", "res" -> {
                     if (idx + 1 >= t.size() || !t.get(idx + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
-                        throw new ParseException("нужно: resolution ШИРИНАxВЫСОТА в пикселях, например resolution 480x320");
+                        throw new ParseException("нужно: resolution ШИРИНАxВЫСОТА в пикселях, например resolution 512x512");
                     }
                     String[] sp = t.get(idx + 1).value().toLowerCase(Locale.ROOT).split("x", 2);
-                    resW = Math.max(64, Math.min(2048, (int) Math.round(parseDouble(sp[0]))));
-                    resH = Math.max(64, Math.min(2048, (int) Math.round(parseDouble(sp[1]))));
+                    int pw = (int) Math.round(parseDouble(sp[0]));
+                    int ph = (int) Math.round(parseDouble(sp[1]));
+                    if (inCamClause) {
+                        camResW = Math.max(64, Math.min(1024, pw));
+                        camResH = Math.max(64, Math.min(1024, ph));
+                        camResExplicit = true;
+                        if (!resExplicit) {
+                            resW = Math.max(64, Math.min(2048, pw));
+                            resH = Math.max(64, Math.min(2048, ph));
+                        }
+                    } else {
+                        resW = Math.max(64, Math.min(2048, pw));
+                        resH = Math.max(64, Math.min(2048, ph));
+                        resExplicit = true;
+                    }
                     idx += 2;
                 }
                 case "distance", "range" -> {
@@ -15159,6 +15210,10 @@ public final class ScriptParser {
                 elements.add(pe.element());
             }
         }
+        if (hasCamSpec && !camResExplicit && resExplicit) {
+            camResW = Math.max(64, Math.min(1024, resW));
+            camResH = Math.max(64, Math.min(1024, resH));
+        }
         Actions.WorldCameraSpec camSpec = hasCamSpec
                 ? new Actions.WorldCameraSpec(camIsMirror, camMirrorOffset, camSrcPlace, camX, camY, camZ,
                         camYawE, camPitchE, camLookPlace, camLookX, camLookY, camLookZ,
@@ -15170,6 +15225,121 @@ public final class ScriptParser {
                 targetedBlock, worldExpr, yawExpr, pitchExpr, facingCard[0], facingEnt[0], facingPlc[0],
                 worldW, worldH, resW, resH, distExpr, doubleSided, elements, wsAnim,
                 hologramMode, spinSpeedExpr, wClickMode, wClickSoundExpr, camSpec);
+    }
+
+    private static boolean isVisPartWord(String w) {
+        return w.equals("nametag") || w.equals("nametags") || w.equals("nameplate") || w.equals("nameplates")
+                || w.equals("shadow") || w.equals("shadows");
+    }
+
+    private boolean isEntityVisibilityCommand(List<Token> t) {
+        String w1 = word(t, 1);
+        if (isVisPartWord(w1)) return true;
+        if (w1.equals("all")) {
+            String w2 = word(t, 2);
+            if (isVisPartWord(w2)) return true;
+            if ((w2.equals("player") || w2.equals("players") || w2.equals("entity") || w2.equals("entities"))
+                    && isVisPartWord(word(t, 3))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Action parseEntityVisibilityAction(List<Token> t, String mode) throws ParseException {
+        int cur = 1;
+        boolean bulkAll = false;
+        boolean bulkPlayersOnly = false;
+        if (word(t, cur).equals("all")) {
+            bulkAll = true;
+            cur++;
+            String next = word(t, cur);
+            if (next.equals("player") || next.equals("players")) {
+                bulkPlayersOnly = true;
+                cur++;
+            } else if (next.equals("entity") || next.equals("entities")) {
+                cur++;
+            }
+        }
+
+        boolean wantNametag = false;
+        boolean wantShadow = false;
+        String p1 = word(t, cur);
+        if (p1.startsWith("nametag") || p1.startsWith("nameplate")) {
+            wantNametag = true;
+            cur++;
+        } else if (p1.startsWith("shadow")) {
+            wantShadow = true;
+            cur++;
+        } else {
+            throw new ParseException("нужно: " + mode + " nametag|shadow [of <сущность>] [from <игрок>]");
+        }
+
+        if (word(t, cur).equals("and") && isVisPartWord(word(t, cur + 1))) {
+            String p2 = word(t, cur + 1);
+            if (p2.startsWith("nametag") || p2.startsWith("nameplate")) wantNametag = true;
+            else if (p2.startsWith("shadow")) wantShadow = true;
+            cur += 2;
+        }
+
+        EntityTarget entityTarget = null;
+        Target viewerTarget = null;
+
+        if (!bulkAll && cur < t.size()) {
+            String prep = word(t, cur);
+            if (prep.equals("of")) {
+                cur++;
+                if (word(t, cur).equals("all") && (word(t, cur + 1).equals("players") || word(t, cur + 1).equals("player"))) {
+                    bulkAll = true;
+                    bulkPlayersOnly = true;
+                    cur += 2;
+                } else if (word(t, cur).equals("all") && (word(t, cur + 1).equals("entities") || word(t, cur + 1).equals("mobs"))) {
+                    bulkAll = true;
+                    cur += 2;
+                } else {
+                    TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, cur);
+                    if (ep == null) {
+                        throw new ParseException("нужно указать цель после 'of' (например: player, npc \"guard\", targeted entity)");
+                    }
+                    entityTarget = ep.target();
+                    cur = ep.end();
+                }
+            } else if (!prep.equals("from") && !prep.equals("for") && !prep.equals("to")) {
+                TargetParser.ParsedEntity ep = TargetParser.parseEntity(t, cur);
+                if (ep != null) {
+                    entityTarget = ep.target();
+                    cur = ep.end();
+                }
+            }
+        }
+
+        if (cur < t.size()) {
+            String vPrep = word(t, cur);
+            if (vPrep.equals("from") || vPrep.equals("for") || vPrep.equals("to")) {
+                cur++;
+                if (word(t, cur).equals("everyone") || (word(t, cur).equals("all") && word(t, cur + 1).equals("players"))) {
+                    viewerTarget = new Target.All();
+                    cur += word(t, cur).equals("everyone") ? 1 : 2;
+                } else {
+                    TargetParser.Parsed vp = TargetParser.parse(t, cur);
+                    if (vp == null) {
+                        throw new ParseException("нужно указать зрителя после '" + vPrep + "' (например: player, all players, \"Steve\")");
+                    }
+                    viewerTarget = vp.target();
+                    cur = vp.end();
+                }
+            }
+        }
+
+        if (!bulkAll && entityTarget == null) {
+            if ("reset".equals(mode) && viewerTarget == null) {
+                bulkAll = true;
+            } else {
+                entityTarget = new EntityTarget.Players(new Target.Self());
+            }
+        }
+
+        return new Actions.EntityVisibilityAction(mode, wantNametag, wantShadow, bulkAll, bulkPlayersOnly, entityTarget, viewerTarget);
     }
 
     @Nullable
@@ -15209,7 +15379,8 @@ public final class ScriptParser {
                 elExpr = elP.expression();
                 cur = elP.end();
             }
-            Set<String> camStop = Set.of("yaw", "pitch", "looking", "look", "fov", "fps", "filter", "label", "title",
+            Set<String> camStop = Set.of("yaw", "pitch", "looking", "look", "fov", "fps", "res", "resolution", "cam_res", "cam-res",
+                    "filter", "label", "title",
                     "offset", "cam_offset", "cam-offset", "mirror_offset", "mirror-offset", "camera", "cam");
             boolean mirrorOffset = false;
             Expression srcPlace = null, cx = null, cy = null, cz = null;
@@ -15217,6 +15388,7 @@ public final class ScriptParser {
             Expression lookPlace = null, lx = null, ly = null, lz = null;
             float fov = 0f;
             int fps = 0;
+            int camResW2 = 0, camResH2 = 0;
             Expression filterE = null, labelE = null;
             boolean hasExplicitPosPrefix = word(t, cur).equals("to") || word(t, cur).equals("at") || word(t, cur).equals("from")
                     || (isMirror && (word(t, cur).equals("camera") || word(t, cur).equals("cam")));
@@ -15326,14 +15498,23 @@ public final class ScriptParser {
                         }
                     }
                     case "fov" -> { fov = (float) parseDouble(t.get(cur + 1).value()); cur += 2; }
-                    case "fps" -> { fps = Math.max(1, Math.min(30, parseInt(t.get(cur + 1).value()))); cur += 2; }
+                    case "fps" -> { fps = Math.max(1, Math.min(60, parseInt(t.get(cur + 1).value()))); cur += 2; }
+                    case "res", "resolution", "cam_res", "cam-res" -> {
+                        if (cur + 1 >= t.size() || !t.get(cur + 1).value().toLowerCase(Locale.ROOT).contains("x")) {
+                            throw new ParseException("нужно: res ШИРИНАxВЫСОТА, например res 512x512");
+                        }
+                        String[] sp = t.get(cur + 1).value().toLowerCase(Locale.ROOT).split("x", 2);
+                        camResW2 = Math.max(64, Math.min(1024, (int) Math.round(parseDouble(sp[0]))));
+                        camResH2 = Math.max(64, Math.min(1024, (int) Math.round(parseDouble(sp[1]))));
+                        cur += 2;
+                    }
                     case "filter" -> { ExprParser.Parsed fp = ExprParser.parseAtom(t, cur + 1); filterE = fp.expression(); cur = fp.end(); }
                     case "label", "title" -> { ExprParser.Parsed lp = ExprParser.parseAtom(t, cur + 1); labelE = lp.expression(); cur = lp.end(); }
                     default -> throw new ParseException("неизвестный параметр set camera/mirror of world screen: '" + t.get(cur).value() + "'");
                 }
             }
             var spec = new Actions.WorldCameraSpec(isMirror, mirrorOffset, srcPlace, cx, cy, cz, yawE, pitchE,
-                    lookPlace, lx, ly, lz, fov, fps, 0, 0, filterE, 0f, labelE);
+                    lookPlace, lx, ly, lz, fov, fps, camResW2, camResH2, filterE, 0f, labelE);
             return new Actions.SetWorldScreenCamera(scrP.expression(), elExpr, spec);
         }
         if (head.equals("set") && (w1.equals("text") || w1.equals("value"))

@@ -2607,16 +2607,51 @@ public final class Actions {
                                 resolved.camSource(), resolved.camX(), resolved.camY(), resolved.camZ(),
                                 resolved.yaw(), resolved.pitch(), resolved.hasAngles(),
                                 resolved.hasLook(), resolved.lookX(), resolved.lookY(), resolved.lookZ(), resolved.lookTarget(),
-                                spec.fov(), spec.fps(), filterVal, labelVal);
+                                spec.fov(), spec.fps(), spec.resW(), spec.resH(), filterVal, labelVal);
                     }
                     return prev.withCameraFeed(
                             resolved.camSource(), resolved.camX(), resolved.camY(), resolved.camZ(),
                             resolved.yaw(), resolved.pitch(), resolved.hasAngles(),
                             resolved.hasLook(), resolved.lookX(), resolved.lookY(), resolved.lookZ(), resolved.lookTarget(),
-                            spec.fov(), spec.fps(), filterVal, labelVal);
+                            spec.fov(), spec.fps(), spec.resW(), spec.resH(), filterVal, labelVal);
                 });
             } finally {
                 ctx.exitUiFormat(prevUi);
+            }
+        }
+    }
+
+    /** Скрытие/показ/сброс неймтегов и теней сущностей/игроков (v1.5.9). */
+    public record EntityVisibilityAction(
+            String mode, // "hide", "show", "reset"
+            boolean nametag,
+            boolean shadow,
+            boolean bulkAll,
+            boolean bulkPlayersOnly,
+            @Nullable EntityTarget entityTarget,
+            @Nullable Target viewerTarget
+    ) implements Action {
+        @Override
+        public void execute(ExecutionContext ctx) {
+            ctx.step();
+            List<ServerPlayer> viewers = null;
+            if (viewerTarget != null && !(viewerTarget instanceof Target.All)) {
+                viewers = viewerTarget.select(ctx);
+                if (viewers.isEmpty()) return;
+            }
+            if ("reset".equals(mode)) {
+                List<net.minecraft.world.entity.Entity> targets = (bulkAll || entityTarget == null) ? null : entityTarget.select(ctx);
+                EntityVisibilityManager.resetVisibility(ctx.server(), targets, nametag, shadow, viewers);
+                return;
+            }
+            boolean hide = "hide".equals(mode);
+            if (bulkAll) {
+                EntityVisibilityManager.setBulkVisibility(ctx.server(), bulkPlayersOnly, nametag, shadow, hide, viewers);
+                return;
+            }
+            List<net.minecraft.world.entity.Entity> targets = entityTarget != null ? entityTarget.select(ctx) : (ctx.player() != null ? List.of(ctx.player()) : List.of());
+            if (!targets.isEmpty()) {
+                EntityVisibilityManager.setTargetVisibility(ctx.server(), targets, nametag, shadow, hide, viewers);
             }
         }
     }

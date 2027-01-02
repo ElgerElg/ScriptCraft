@@ -658,6 +658,25 @@ public final class StudioAutocomplete {
         eff("add patrol point player wait 3s to \"$0\"", "add patrol point <X Y Z | loc> [wait 3s] [look yaw pitch] to \"<patrol_id>\"", "динамически добавить точку к маршруту патрулирования", "add patrol point waypoint маршрут точка");
         eff("clear patrol \"$0\"", "clear patrol \"<patrol_id>\"", "удалить/очистить маршрут патрулирования", "clear remove patrol маршрут");
 
+        // Видимость неймтегов и теней игроков/сущностей (v1.5.9)
+        eff("hide nametag of $0", "hide nametag [of <игрок|сущность>] [from <зритель|all players>]", "скрыть неймтег (имя над головой) игрока или сущности", "hide nametag nameplate ник имя над головой скрыть");
+        eff("show nametag of $0", "show nametag [of <игрок|сущность>] [for <зритель|all players>]", "показать неймтег игрока или сущности", "show nametag nameplate ник имя над головой показать");
+        eff("hide all player nametags", "hide all [player] nametags [from <зритель>]", "скрыть неймтеги всех игроков (или всех сущностей)", "hide all player nametags скрыть все ники неймтеги");
+        eff("show all player nametags", "show all [player] nametags [for <зритель>]", "вернуть отображение всех неймтегов", "show all player nametags показать все ники неймтеги");
+        eff("hide shadow of $0", "hide shadow [of <игрок|сущность>] [from <зритель|all players>]", "скрыть тень под ногами игрока или сущности", "hide shadow shadows тень скрыть");
+        eff("show shadow of $0", "show shadow [of <игрок|сущность>] [for <зритель|all players>]", "показать тень игрока или сущности", "show shadow shadows тень показать");
+        eff("hide all player shadows", "hide all [player] shadows [from <зритель>]", "скрыть тени всех игроков (или всех сущностей)", "hide all player shadows скрыть все тени");
+        eff("hide nametag and shadow of $0", "hide nametag and shadow [of <игрок|сущность>] [from <зритель>]", "скрыть сразу и неймтег, и тень игрока/сущности", "hide nametag and shadow ник тень скрыть");
+        eff("show nametag and shadow of $0", "show nametag and shadow [of <игрок|сущность>] [for <зритель>]", "показать сразу и неймтег, и тень", "show nametag and shadow ник тень показать");
+        eff("reset nametag and shadow of $0", "reset nametag|shadow|nametag and shadow [of <игрок|сущность>]", "сбросить правила видимости неймтегов и теней", "reset nametag shadow сброс видимости");
+
+        // Повороты и арифметика свойств игрока/сущностей (v1.5.8)
+        eff("set pitch of player to $0", "set pitch of <игрок|сущность> to <угол>", "установить вертикальный угол взгляда (pitch)", "set pitch of player entity поворот взгляд");
+        eff("set yaw of player to $0", "set yaw of <игрок|сущность> to <угол>", "установить горизонтальный угол поворота (yaw + тело)", "set yaw of player entity поворот тело");
+        eff("add $0 to max health of player", "add|subtract|multiply|divide <число> to|from|by <свойство> of <игрок|сущность>", "прямая арифметика любого числового свойства (health, max health, food, speed, xp...)", "add remove subtract multiply divide max health food speed armor property свойство");
+        eff("set mirror of world screen \"$0\" offset 0 0 0.15 fps 30 res 512x512", "set mirror of world screen \"<id>\" [offset dx dy dz | camera at X Y Z] [fps 1..60] [res WxH] [filter ...]", "переключить 3D-экран в режим зеркала с настройкой камеры, FPS и разрешения", "set mirror world screen perspective offset fps res зеркало");
+        eff("set camera of world screen \"$0\" to 0 70 0 yaw 0 pitch 15 fps 30 res 512x320", "set camera of world screen \"<id>\" to <X Y Z|лок|npc> [looking at ...] [fov/fps/res/filter]", "переключить камеру на 3D-экране в реальном времени", "set camera world screen perspective cctv fps res камера");
+
         // ==================== УСЛОВИЯ (if ...:) ====================
         cond("{$0} is set", "{переменная} is set", "переменная задана", "is set not variable");
         cond("{$0} is not set", "{переменная} is not set", "переменная пуста", "is not set null");
@@ -721,6 +740,10 @@ public final class StudioAutocomplete {
         cond("player is looking at block \"$0\"", "<игрок> is [not] looking at block|player|entity|npc|location|any [\"<фильтр>\"] [range <R>]", "проверяет на какую цель смотрит игрок (из клиентского Look-трекера)", "player is looking at block player entity npc location any смотрит взгляд");
         cond("player is looking at player", "<игрок> is [not] looking at player [\"<ник>\"] [range <R>]", "смотрит ли игрок на другого игрока", "player is looking at player смотрит на игрока");
         cond("player is looking at npc \"$0\"", "<игрок> is [not] looking at npc [\"<id>\"] [range <R>]", "смотрит ли игрок на NPC", "player is looking at npc смотрит на нпс");
+        cond("player has hud \"$0\"", "<игрок> has [no] hud [\"<id>\"]", "проверяет открыт ли у игрока конкретный (или любой) HUD", "player has hud open худ открыт");
+        cond("keybind \"$0\" is pressed", "keybind \"<id>\" is [not] pressed [by <игрок>]", "зажата ли пользовательская/ванильная/модовая клавиша (define keybind)", "keybind is pressed held клавиша бинд");
+        cond("nametag of player is hidden", "nametag of <игрок|сущность> is [not] hidden|visible [for <зритель>]", "скрыт ли неймтег над головой игрока или сущности", "nametag of is hidden visible ник скрыт");
+        cond("shadow of player is hidden", "shadow of <игрок|сущность> is [not] hidden|visible [for <зритель>]", "скрыта ли тень под игроком или сущностью", "shadow of is hidden visible тень скрыта");
 
         // ==================== ВЫРАЖЕНИЯ (Expressions) ====================
         expr("player's world", "измерение игрока (minecraft:overworld)", "player's world dimension мир");
@@ -1013,8 +1036,9 @@ public final class StudioAutocomplete {
         gui("toggle \"$0\" at 0 0 size 64x16 anchor center value true", "toggle \"<текст>\" id ... value true", "переключатель вкл/выкл", "toggle checkbox switch");
         gui("player \"%player%\" at 0 0 size 64x96 anchor center scale 32 look cursor", "player \"<ник/скин>\" at X Y ...", "3D-игрок со скином и бронёй", "player skin 3d model avatar");
         gui("entity \"minecraft:$0\" at 0 0 size 64x96 anchor center spin right speed 35", "entity \"<id>\" at X Y ...", "3D-модель любой сущности", "entity mob 3d model");
-        gui("camera \"$0\" from 0 70 0 yaw 0 pitch 15 fov 75 fps 15 res 256x160 filter crt label \"CAM-01\" at 8 24 size 220x130 layer 1", "camera \"<id>\" from <X Y Z|лок|npc> [looking at ...] [fov/fps/res/filter/label] at X Y size WxH", "живой видеопоток камеры внутри 3D-экрана (мультиэкранный CCTV-пост)", "camera cam cctv monitor pip live feed камера монитор");
-        gui("mirror \"$0\" offset 0 0 0.15 fov 75 fps 20 res 256x256 at 0 0 size 220x220 layer 1", "mirror \"<id>\" [offset dx dy dz | from X Y Z|лок] [fov/fps/res/filter] at X Y size WxH", "панель живого зеркала внутри 3D-экрана (с опциональным смещением или точкой камеры)", "mirror reflection offset from зеркало отражение");
+        gui("perspective \"$0\" from 0 70 0 yaw 0 pitch 15 fov 75 fps 30 res 320x200 filter none label \"CAM-01\" at 8 24 size 220x130 layer 1", "perspective \"<id>\" [mode mirror|camera] [from X Y Z|offset dx dy dz] [fov/fps/res/filter/label] at X Y size WxH", "живая перспектива (камера наблюдения или плоское зеркало) на 3D-экране", "perspective camera mirror cctv monitor pip live feed перспектива камера зеркало монитор");
+        gui("camera \"$0\" from 0 70 0 yaw 0 pitch 15 fov 75 fps 30 res 320x200 filter crt label \"CAM-01\" at 8 24 size 220x130 layer 1", "camera \"<id>\" from <X Y Z|лок|npc> [looking at ...] [fov/fps/res/filter/label] at X Y size WxH", "живой видеопоток камеры внутри 3D-экрана (мультиэкранный CCTV-пост)", "camera cam cctv monitor pip live feed перспектива камера монитор");
+        gui("mirror \"$0\" offset 0 0 0.15 fov 75 fps 30 res 512x512 at 0 0 size 220x220 layer 1", "mirror \"<id>\" [offset dx dy dz | camera at X Y Z|лок] [fov/fps/res/filter] at X Y size WxH", "панель живого зеркала внутри 3D-экрана (с опциональным смещением или точкой камеры)", "mirror reflection offset camera perspective зеркало отражение перспектива");
         gui("list vertical at 0 0 size 180x140 anchor center row_height 22 scrollbar id $0:", "list vertical at X Y size WxH ...:", "прокручиваемый список", "list from vertical horizontal");
 
         GUI_LIST_ROWS.add(new Spec("row \"$0\" mid \"\" right \"\" hover_sound ui.button.click keep open", "row \"<текст>\" [mid/right/left_box/mid_box/right_box/row_bg/text_anim]", "GUI", COL_GUI, "строка списка (3 колонки, боксы, визуал)", "row item icon head badge bar button mid right left_box mid_box right_box row_bg row_grad row_border row_accent text_anim on_hover hover_sound"));
@@ -1492,8 +1516,9 @@ public final class StudioAutocomplete {
             }
             int resStart = findResourceTokenStart(before);
             String resTok = before.substring(resStart);
-            if (resTok.contains(":")) {
-                Match rm = suggestResources(resStart, resTok);
+            ClientResourceCatalog.Kind qKind = detectResourceKind(lines, lineIdx, before, resStart);
+            if (resTok.contains(":") || (qKind != ClientResourceCatalog.Kind.ALL && (manual || resTok.length() >= 2))) {
+                Match rm = suggestResources(resStart, resTok, qKind);
                 if (rm != null) {
                     return rm;
                 }
@@ -1517,11 +1542,12 @@ public final class StudioAutocomplete {
             }
         }
 
-        // 4. Ввод плейсхолдера %...% или ресурса namespace:path вне кавычек
+        // 4. Ввод плейсхолдера %...% или ресурса namespace:path вне кавычек (со строгой фильтрацией по контексту!)
         int resStart = findResourceTokenStart(before);
         String resTok = before.substring(resStart);
         if (resTok.contains(":")) {
-            Match rm = suggestResources(resStart, resTok);
+            ClientResourceCatalog.Kind rKind = detectResourceKind(lines, lineIdx, before, resStart);
+            Match rm = suggestResources(resStart, resTok, rKind);
             if (rm != null) {
                 return rm;
             }
@@ -2053,14 +2079,157 @@ public final class StudioAutocomplete {
         return w;
     }
 
-    private static Match suggestResources(int tokenStart, String rawToken) {
-        List<ClientResourceCatalog.Entry> found = ClientResourceCatalog.suggest(rawToken, ClientResourceCatalog.Kind.ALL, 24);
+    /**
+     * Определяет строгий тип ресурса по контексту строки (play sound -> только звуки, texture/image -> только PNG,
+     * model -> только модели, anim_file -> только .animation.json, play animation -> только анимации игрока и т.д.).
+     */
+    private static ClientResourceCatalog.Kind detectResourceKind(List<String> lines, int lineIdx, String before, int tokenStart) {
+        String pre = before.substring(0, Math.max(0, Math.min(tokenStart, before.length()))).strip().toLowerCase(Locale.ROOT);
+        while (pre.endsWith("\"")) {
+            pre = pre.substring(0, pre.length() - 1).strip();
+        }
+        String lineLow = before.stripLeading().toLowerCase(Locale.ROOT);
+        int curIndent = measureIndent(lines.get(lineIdx));
+        BlockKind bk = detectBlockKind(lines, lineIdx, curIndent);
+
+        // 1. Ключи в define-блоках ("key: ...")
+        int colonIdx = lineLow.indexOf(':');
+        if (colonIdx > 0 && colonIdx < tokenStart && (bk == BlockKind.DEFINE_BLOCK || bk == BlockKind.DEFINE_ITEM
+                || bk == BlockKind.DEFINE_ENTITY || bk == BlockKind.DEFINE_REGION || bk == BlockKind.DEFINE_PARTICLE
+                || bk == BlockKind.DEFINE_LOOT || bk == BlockKind.DEFINE_AI)) {
+            String key = lineLow.substring(0, colonIdx).strip();
+            switch (key) {
+                case "music", "ambient_sound", "death_sound", "hurt_sound", "step_sound", "click_sound", "hover_sound" -> {
+                    return ClientResourceCatalog.Kind.SOUND;
+                }
+                case "sound" -> {
+                    return bk == BlockKind.DEFINE_BLOCK ? ClientResourceCatalog.Kind.ALL : ClientResourceCatalog.Kind.SOUND;
+                }
+                case "texture", "glow_texture", "sprite", "icon", "cape", "layer", "background_image" -> {
+                    return ClientResourceCatalog.Kind.TEXTURE;
+                }
+                case "skin" -> {
+                    return ClientResourceCatalog.Kind.SKIN_SOURCE;
+                }
+                case "model", "geo_model" -> {
+                    return ClientResourceCatalog.Kind.MODEL_FILE;
+                }
+                case "animation", "anim_file", "geo_animation" -> {
+                    return ClientResourceCatalog.Kind.GEO_ANIM_FILE;
+                }
+                case "hold_player_animation", "release_player_animation", "player_anim" -> {
+                    return ClientResourceCatalog.Kind.ANIMATION;
+                }
+                case "font" -> {
+                    return ClientResourceCatalog.Kind.FONT;
+                }
+                case "result", "return_item", "ingredients", "keys", "entry", "item" -> {
+                    return ClientResourceCatalog.Kind.ITEM;
+                }
+                case "spawn_entity" -> {
+                    return ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+                }
+                default -> {}
+            }
+        }
+
+        // 2. Последнее ключевое слово прямо перед токеном (работает и в длинных строках с несколькими опциями!)
+        String lastKw = lastKeywordBefore(pre);
+        switch (lastKw) {
+            case "sound", "click_sound", "click-sound", "hover_sound", "hover-sound", "hsound", "csound", "music" -> {
+                return ClientResourceCatalog.Kind.SOUND;
+            }
+            case "texture", "glow_texture", "glow-texture", "sprite", "image", "cape", "layer", "bg_tex", "fill_tex", "fill", "background" -> {
+                return ClientResourceCatalog.Kind.TEXTURE;
+            }
+            case "icon" -> {
+                return lineLow.startsWith("set waypoint ") ? ClientResourceCatalog.Kind.WAYPOINT_ICON : ClientResourceCatalog.Kind.TEXTURE;
+            }
+            case "skin" -> {
+                return ClientResourceCatalog.Kind.SKIN_SOURCE;
+            }
+            case "model", "geo_model", "geo-model" -> {
+                return ClientResourceCatalog.Kind.MODEL_FILE;
+            }
+            case "anim_file", "anim-file", "geo_animation" -> {
+                return ClientResourceCatalog.Kind.GEO_ANIM_FILE;
+            }
+            case "font" -> {
+                return ClientResourceCatalog.Kind.FONT;
+            }
+            case "item", "slot", "helmet", "chestplate", "leggings", "boots", "weapon", "hand", "offhand", "holding" -> {
+                return ClientResourceCatalog.Kind.ITEM;
+            }
+            case "entity", "mob" -> {
+                return ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+            }
+            default -> {}
+        }
+
+        // 3. Начало команды (play sound, stop sound, play animation, give, set block, spawn, image, decal...)
+        if (lineLow.startsWith("play sound ") || lineLow.startsWith("stop sound ") || lineLow.startsWith("play music ")) {
+            return ClientResourceCatalog.Kind.SOUND;
+        }
+        if (lineLow.startsWith("play animation ") || lineLow.startsWith("play player animation ")
+                || lineLow.startsWith("stop animation ") || lineLow.startsWith("stop player animation ")) {
+            return ClientResourceCatalog.Kind.ANIMATION;
+        }
+        if (lineLow.startsWith("image ") || lineLow.startsWith("place decal ") || lineLow.startsWith("spawn decal ")
+                || lineLow.startsWith("set loading screen ")) {
+            return ClientResourceCatalog.Kind.TEXTURE;
+        }
+        if (lineLow.startsWith("set skin ")) {
+            return ClientResourceCatalog.Kind.SKIN_SOURCE;
+        }
+        if (lineLow.startsWith("give ") || lineLow.startsWith("drop ") || lineLow.startsWith("set block")
+                || lineLow.startsWith("set blocks") || lineLow.startsWith("slot ")) {
+            return ClientResourceCatalog.Kind.ITEM;
+        }
+        if ((lineLow.startsWith("spawn ") || lineLow.startsWith("summon "))
+                && !lineLow.startsWith("spawn npc") && !lineLow.startsWith("spawn vfx")
+                && !lineLow.startsWith("spawn particle") && !lineLow.startsWith("spawn decal")
+                && !lineLow.startsWith("spawn spotlight")) {
+            return ClientResourceCatalog.Kind.GEO_OR_ENTITY;
+        }
+        return ClientResourceCatalog.Kind.ALL;
+    }
+
+    private static String lastKeywordBefore(String pre) {
+        if (pre.isEmpty()) return "";
+        String[] parts = pre.split("[\\s=,(:]+");
+        for (int i = parts.length - 1; i >= 0; i--) {
+            String p = parts[i].strip();
+            if (!p.isEmpty() && !p.equals("of") && !p.equals("to") && !p.equals("at") && !p.equals("from") && !p.equals("with")) {
+                return p;
+            }
+        }
+        return "";
+    }
+
+    private static Match suggestResources(int tokenStart, String rawToken, ClientResourceCatalog.Kind filter) {
+        List<ClientResourceCatalog.Entry> found = ClientResourceCatalog.suggest(rawToken, filter, 32);
         if (found.isEmpty()) {
             return null;
         }
+        boolean ru = "ru".equals(com.scriptcraft.lang.Messages.language());
         List<Item> items = new ArrayList<>(found.size());
         for (ClientResourceCatalog.Entry e : found) {
-            items.add(new Item(e.id(), e.id(), e.id().length(), e.tag(), 0xFF38BDF8, "resource: " + e.id()));
+            String badge;
+            int col;
+            String kindLbl;
+            switch (e.kind()) {
+                case SOUND -> { badge = "SND"; col = 0xFF4ADE80; kindLbl = ru ? "звук" : "sound"; }
+                case TEXTURE -> { badge = "TEX"; col = 0xFFF472B6; kindLbl = ru ? "текстура (.png)" : "texture (.png)"; }
+                case MODEL_FILE -> { badge = "GEO"; col = 0xFFFBBF24; kindLbl = e.id().endsWith(".geo.json") ? (ru ? "3D Geo-модель" : "3D Geo model") : (ru ? "JSON-модель" : "JSON model"); }
+                case GEO_ANIM_FILE -> { badge = "ANM"; col = 0xFFA78BFA; kindLbl = ru ? "Geo-анимация" : "Geo animation"; }
+                case ANIMATION -> { badge = "ANM"; col = 0xFFC084FC; kindLbl = ru ? "анимация игрока" : "player animation"; }
+                case SKIN_SOURCE -> { badge = "SKN"; col = 0xFFFB923C; kindLbl = ru ? "скин" : "skin"; }
+                case FONT -> { badge = "FNT"; col = 0xFFFDE047; kindLbl = ru ? "шрифт" : "font"; }
+                case ITEM -> { badge = "ITM"; col = 0xFF38BDF8; kindLbl = ru ? "предмет / блок" : "item / block"; }
+                case GEO_OR_ENTITY -> { badge = "ENT"; col = 0xFFF87171; kindLbl = ru ? "сущность / модель" : "entity / model"; }
+                default -> { badge = e.tag().toUpperCase(Locale.ROOT); col = 0xFF38BDF8; kindLbl = ru ? "ресурс" : "resource"; }
+            }
+            items.add(new Item(e.id(), e.id(), e.id().length(), badge, col, kindLbl));
         }
         return new Match(tokenStart, items);
     }

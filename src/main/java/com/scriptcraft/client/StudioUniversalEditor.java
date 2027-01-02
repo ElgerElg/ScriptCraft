@@ -139,7 +139,7 @@ public final class StudioUniversalEditor {
         PATROL("patrol", "PTR", FeatureCategory.WORLD, 0xFFF59E0B, "Патрули (Маршруты)", "Patrols (Routes)", false),
         AI("ai", "AI", FeatureCategory.WORLD, 0xFFFB7185, "Профили ИИ", "AI Profiles", false),
         SCHEMATIC("schematic", "SCH", FeatureCategory.WORLD, 0xFF10B981, "Схематики (Постройки)", "Schematics (Builds)", false),
-        ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Сущности", "Mobs / Entities", false),
+        ENTITY("entity", "MOB", FeatureCategory.CONTENT, 0xFFF87171, "Мобы / Geo Сущности", "Mobs / Geo Entities", false),
         BLOCK("block", "BLK", FeatureCategory.CONTENT, 0xFF4ADE80, "Блоки", "Blocks", false),
         ITEM("item", "ITM", FeatureCategory.CONTENT, 0xFF2DD4BF, "Предметы", "Items", false),
         RECIPE("recipe", "RCP", FeatureCategory.CONTENT, 0xFFF59E0B, "Крафты (Рецепты)", "Recipes (Crafting)", false),
@@ -954,6 +954,7 @@ public final class StudioUniversalEditor {
             if (s.isEmpty() || s.startsWith("#")) continue;
             String lower = s.toLowerCase(Locale.ROOT);
             if (lower.startsWith("set waypoint ") || lower.startsWith("spawn npc ")
+                    || lower.startsWith("attach prop ")
                     || lower.startsWith("save schematic ") || lower.startsWith("paste schematic ")
                     || lower.startsWith("load schematic ")) {
                 count++;
@@ -968,7 +969,10 @@ public final class StudioUniversalEditor {
                     || lower.startsWith("define patrol ")
                     || lower.startsWith("define ai ")
                     || lower.startsWith("define recipe ")
-                    || lower.startsWith("define loot "))) {
+                    || lower.startsWith("define loot ")
+                    || lower.startsWith("define particle ")
+                    || lower.startsWith("define vfx ")
+                    || lower.startsWith("define fx "))) {
                 count++;
             }
         }
@@ -1329,6 +1333,8 @@ public final class StudioUniversalEditor {
                         || lower.startsWith("define boss ")
                         || lower.startsWith("define attribute ") || lower.startsWith("define region ")
                         || lower.startsWith("define zone ")
+                        || lower.startsWith("define patrol ")
+                        || lower.startsWith("define ai ")
                         || lower.startsWith("define recipe ")
                         || lower.startsWith("define loot ")
                         || lower.startsWith("define particle ")
@@ -2374,11 +2380,18 @@ public final class StudioUniversalEditor {
                 fe.indent = ""; fe.bodyIndent = ind;
                 fe.contextName = "define";
                 fe.props.put("id", fe.id);
-                fe.props.put("name", "&cМоб #" + seqNum);
+                fe.props.put("name", "&cGeo Моб #" + seqNum);
                 fe.props.put("ai", "hostile");
                 fe.props.put("health", "30");
                 fe.props.put("speed", "0.26");
                 fe.props.put("damage", "5");
+                fe.props.put("width", "0.8");
+                fe.props.put("height", "1.9");
+                fe.props.put("scale", "1.0");
+                fe.props.put("idle_animation", "idle");
+                fe.props.put("walk_animation", "walk");
+                fe.props.put("attack_animation", "attack");
+                fe.props.put("death_animation", "death");
                 fe.props.put("spawn_egg", "#1E293B #38BDF8");
             }
             case BLOCK -> {
@@ -4220,13 +4233,20 @@ public final class StudioUniversalEditor {
         g.disableScissor();
 
         if (!clips.isEmpty()) {
-            drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, w - 12, mx, my);
+            String autoLbl = tr("✨ Авто-клипы", "✨ Auto-clips");
+            int autoW = font.width(autoLbl) + 10;
+            drawClipChipsBar(g, font, clips, activeClip != null ? activeClip.name() : "", x + 6, vpY + vpH + 2, Math.max(40, w - 16 - autoW), mx, my);
+            addBtn(g, font, nonUiHits, mx, my, x + w - autoW - 6, vpY + vpH + 2, autoW, 14, autoLbl, "act:entity_autoclips",
+                    tr("Автоматически заполнить idle / walk / attack / death / spawn из .animation.json",
+                            "Auto-map idle / walk / attack / death / spawn clips from .animation.json"), false, GOLD);
         }
 
-        String stats = "AI:" + fe.props.getOrDefault("ai", "hostile")
+        String geoTag = geoModel != null
+                ? ("GeckoLib (" + geoModel.bonesByName.size() + "b" + (clips.isEmpty() ? "" : "/" + clips.size() + "c") + ")")
+                : tr("Без Geo", "No Geo");
+        String stats = geoTag + " · AI:" + fe.props.getOrDefault("ai", "hostile")
                 + " · HP " + fe.props.getOrDefault("health", "20")
-                + " · " + trimNum(ew * sc) + "×" + trimNum(eh * sc) + "m"
-                + tr(" · ПКМ: двигать", " · RMB: pan");
+                + " · " + trimNum(ew * sc) + "×" + trimNum(eh * sc) + "m";
         g.drawString(font, trimWidth(font, stats, w - 12), x + 6, y + h - 13, MUTED, false);
     }
 
@@ -4672,22 +4692,33 @@ public final class StudioUniversalEditor {
                                                 int x, int y, int w, int h, int mx, int my) {
         clampActiveListItem(fe);
         int bx = x + 6, by = y + 5;
-        String camLbl = w < 250 ? tr("📍 3D-камера", "📍 3D Cam") : tr("📍 3D-камера маршрута", "📍 3D Path Picker");
-        int camW = Math.min(136, font.width(camLbl) + 12);
+        String camLbl = w < 280 ? tr("📍 3D-камера", "📍 3D Cam") : tr("📍 Выбрать точки в 3D", "📍 Pick Points in 3D");
+        int camW = Math.min(138, font.width(camLbl) + 12);
         bx = addBtn(g, font, nonUiHits, mx, my, bx, by, camW, 16, trimWidth(font, camLbl, camW - 6), "act:patrol_freecam",
                 tr("Открыть свободную 3D-камеру и расставить точки маршрута кликами прямо в мире!",
                         "Open 3D free-cam to place patrol waypoints by clicking in the world!"), false, GOLD) + 3;
         String hereLbl = tr("+ Здесь", "+ Here");
-        int hereW = font.width(hereLbl) + 10;
+        int hereW = font.width(hereLbl) + 8;
         bx = addBtn(g, font, nonUiHits, mx, my, bx, by, hereW, 16, hereLbl, "act:patrol_add_here",
-                tr("Добавить точку в вашей текущей позиции (с направлением взгляда)", "Add waypoint at your current position"), false, GREEN) + 3;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "+", "act:list_add",
+                tr("Добавить точку в вашей текущей позиции", "Add waypoint at your current position"), false, GREEN) + 2;
+        if (bx + 122 <= x + w - 4) {
+            String postLbl = tr("+Пост", "+Post");
+            int postW = font.width(postLbl) + 8;
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, postW, 16, postLbl, "act:patrol_add_post",
+                    tr("Добавить пост-точку здесь с направлением взгляда и паузой 3с",
+                            "Add guard lookout waypoint here with look direction and 3s wait"), false, 0xFF38BDF8) + 2;
+        }
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "+", "act:list_add",
                 tr("Добавить новую точку маршрута", "Add waypoint"), false, ACCENT) + 2;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "▲", "act:patrol_up",
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "▲", "act:patrol_up",
                 tr("Переместить выбранную точку выше", "Move waypoint up"), false, 0) + 2;
-        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "▼", "act:patrol_down",
+        bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "▼", "act:patrol_down",
                 tr("Переместить выбранную точку ниже", "Move waypoint down"), false, 0) + 2;
-        addBtn(g, font, nonUiHits, mx, my, bx, by, 18, 16, "✕", "act:list_del",
+        if (bx + 36 <= x + w - 4) {
+            bx = addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "⇄", "act:patrol_reverse",
+                    tr("Развернуть порядок точек маршрута", "Reverse patrol waypoint order"), false, 0) + 2;
+        }
+        addBtn(g, font, nonUiHits, mx, my, bx, by, 16, 16, "✕", "act:list_del",
                 tr("Удалить выбранную точку", "Delete selected waypoint"), false, RED);
 
         int mapY = y + 25;
@@ -4704,14 +4735,27 @@ public final class StudioUniversalEditor {
         List<double[]> coords = new ArrayList<>();
         double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
         double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
-        for (Map<String, String> row : fe.listItems) {
+        double totalDist = 0.0;
+        for (int i = 0; i < fe.listItems.size(); i++) {
+            Map<String, String> row = fe.listItems.get(i);
             double[] xyz = parseVec3Double(row.get("pos"), 0, 64, 0);
+            if (i > 0) {
+                double[] prev = coords.get(i - 1);
+                totalDist += Math.sqrt((xyz[0] - prev[0]) * (xyz[0] - prev[0])
+                        + (xyz[1] - prev[1]) * (xyz[1] - prev[1])
+                        + (xyz[2] - prev[2]) * (xyz[2] - prev[2]));
+            }
             coords.add(xyz);
             minX = Math.min(minX, xyz[0]); maxX = Math.max(maxX, xyz[0]);
             minZ = Math.min(minZ, xyz[2]); maxZ = Math.max(maxZ, xyz[2]);
         }
+        String mode = PatrolDefinition.normalizeMode(fe.props.getOrDefault("mode", "loop"));
+        if (coords.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(mode)) {
+            double[] a = coords.get(coords.size() - 1), b = coords.get(0);
+            totalDist += Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]) + (b[2] - a[2]) * (b[2] - a[2]));
+        }
         if (coords.isEmpty()) {
-            String empty = tr("Нет точек — нажмите «📍 3D-камера»", "No waypoints — click '📍 3D Path Picker'");
+            String empty = tr("Нет точек — нажмите «📍 Выбрать точки в 3D»", "No waypoints — click '📍 Pick Points in 3D'");
             g.drawString(font, trimWidth(font, empty, mapW - 10), mapX + 6, mapY + mapH / 2 - 4, MUTED, false);
         } else {
             double spanX = Math.max(4.0, maxX - minX);
@@ -4726,12 +4770,13 @@ public final class StudioUniversalEditor {
                 sx[i] = mapX + mapW / 2 + (int) Math.round((coords.get(i)[0] - midX) * scale);
                 sy[i] = mapY + mapH / 2 + (int) Math.round((coords.get(i)[2] - midZ) * scale);
             }
-            String mode = PatrolDefinition.normalizeMode(fe.props.getOrDefault("mode", "loop"));
             for (int i = 0; i + 1 < coords.size(); i++) {
                 drawPreviewLine2d(g, sx[i], sy[i], sx[i + 1], sy[i + 1], 0xCCF59E0B);
+                drawPreviewArrowMid(g, sx[i], sy[i], sx[i + 1], sy[i + 1], 0xFFFDE047);
             }
             if (coords.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(mode)) {
                 drawPreviewLine2d(g, sx[coords.size() - 1], sy[coords.size() - 1], sx[0], sy[0], 0xAA22C55E);
+                drawPreviewArrowMid(g, sx[coords.size() - 1], sy[coords.size() - 1], sx[0], sy[0], 0xFF4ADE80);
             }
             for (int i = 0; i < coords.size(); i++) {
                 boolean sel = i == activeListItemIdx;
@@ -4771,9 +4816,23 @@ public final class StudioUniversalEditor {
         g.disableScissor();
 
         String foot = tr("Точек: ", "Points: ") + fe.listItems.size()
-                + " · mode: " + fe.props.getOrDefault("mode", "loop")
-                + " · speed: " + fe.props.getOrDefault("speed", "0.9");
+                + String.format(Locale.ROOT, " · %.1fm", totalDist)
+                + " · " + mode
+                + " · v=" + fe.props.getOrDefault("speed", "0.9");
         g.drawString(font, trimWidth(font, foot, w - 12), x + 8, y + h - 13, MUTED, false);
+    }
+
+    private static void drawPreviewArrowMid(GuiGraphics g, int x0, int y0, int x1, int y1, int col) {
+        double dx = x1 - x0, dy = y1 - y0;
+        double len = Math.hypot(dx, dy);
+        if (len < 16.0) return;
+        double ux = dx / len, uy = dy / len;
+        double mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
+        int ax = (int) Math.round(mx + ux * 3.0), ay = (int) Math.round(my + uy * 3.0);
+        int bx1 = (int) Math.round(mx - ux * 3.0 - uy * 3.0), by1 = (int) Math.round(my - uy * 3.0 + ux * 3.0);
+        int bx2 = (int) Math.round(mx - ux * 3.0 + uy * 3.0), by2 = (int) Math.round(my - uy * 3.0 - ux * 3.0);
+        drawPreviewLine2d(g, ax, ay, bx1, by1, col);
+        drawPreviewLine2d(g, ax, ay, bx2, by2, col);
     }
 
     /** Визуальный радар-превью профиля ИИ (конус зрения FOV, радиус слуха, радиус атаки, поведение и анимации). */
@@ -4824,10 +4883,18 @@ public final class StudioUniversalEditor {
         NanoVgEngine.nvgFillRoundedSolid(g, cx - 4, cy - 4, 8, 8, 4f, 0xFFFB7185);
         g.drawString(font, "AI", cx - font.width("AI") / 2, cy + 7, 0xFFFDA4AF, false);
 
-        // Чипы параметров сверху и снизу
+        // Чипы параметров сверху + кнопка быстрого выбора 3D-маршрута патруля прямо из профиля ИИ!
+        String pBtnLbl = trimOrEmpty(fe.props.get("patrol")).isEmpty()
+                ? tr("📍 Задать путь в 3D", "📍 Pick 3D Path")
+                : tr("📍 Править путь", "📍 Edit 3D Path");
+        int pBtnW = Math.min(118, font.width(pBtnLbl) + 10);
+        addBtn(g, font, nonUiHits, mx, my, x + w - pBtnW - 6, y + 4, pBtnW, 15, trimWidth(font, pBtnLbl, pBtnW - 6),
+                "act:ai_pick_patrol",
+                tr("Создать или открыть 3D-камеру выбора точек маршрута для этого профиля ИИ",
+                        "Create or open the 3D world path picker for this AI profile"), false, GOLD);
         String topBadge = beh.toUpperCase(Locale.ROOT) + " · target:" + trg
                 + (!trimOrEmpty(fe.props.get("patrol")).isEmpty() ? " · patrol:" + fe.props.get("patrol") : "");
-        g.drawString(font, trimWidth(font, topBadge, w - 16), x + 8, y + 6, GOLD, false);
+        g.drawString(font, trimWidth(font, topBadge, Math.max(40, w - pBtnW - 18)), x + 8, y + 6, GOLD, false);
 
         String leg = String.format(Locale.ROOT, "👁 %.0fm (%.0f°)  ·  👂 %.0fm  ·  ⚔ %.1fm (%.1f dmg)",
                 visRange, fov, hearRange, atkRange, parseFloatSafe(fe.props.get("attack_damage"), 4f));
@@ -7202,6 +7269,70 @@ public final class StudioUniversalEditor {
                     }
                     return true;
                 }
+                case "act:ai_pick_patrol" -> {
+                    if (cur != null && cur.kind == FeatureKind.AI && doc != null) {
+                        String pId = trimOrEmpty(cur.props.get("patrol"));
+                        if (pId.isEmpty()) {
+                            pId = sanitizeDefineId(cur.id + "_route", "patrol_1");
+                            pushNonUiUndo(cur);
+                            cur.props.put("patrol", pId);
+                            nonUiDirty = true;
+                        }
+                        applyNonUiToDocument(doc, false);
+                        int foundIdx = -1;
+                        for (int fi = 0; fi < features.size(); fi++) {
+                            FeatureEntry f = features.get(fi);
+                            if (f.kind == FeatureKind.PATROL && f.id.equalsIgnoreCase(pId)) {
+                                foundIdx = fi;
+                                break;
+                            }
+                        }
+                        if (foundIdx >= 0) {
+                            selectFeatureIndex(doc, foundIdx);
+                            launchPatrolFreeCam(doc, features.get(foundIdx));
+                        } else {
+                            FeatureEntry created = createDefaultNonUi(FeatureKind.PATROL, features.size() + 1, doc.usesSpacesIndent());
+                            created.id = pId;
+                            created.props.put("id", pId);
+                            created.listItems.clear();
+                            created.namespace = detectScriptNamespace(doc.lines);
+                            features.add(created);
+                            activeFeatureIdx = features.size() - 1;
+                            nonUiDirty = true;
+                            applyNonUiToDocument(doc, false);
+                            FeatureEntry opened = activeFeature();
+                            if (opened != null && opened.kind == FeatureKind.PATROL) {
+                                launchPatrolFreeCam(doc, opened);
+                            }
+                        }
+                    }
+                    return true;
+                }
+                case "act:entity_autoclips" -> {
+                    if (cur != null && cur.kind == FeatureKind.ENTITY) {
+                        String mSpec = qualifyWithNamespace(trimOrEmpty(cur.props.get("model")), cur.namespace);
+                        String aSpec = qualifyWithNamespace(trimOrEmpty(cur.props.get("animation")), cur.namespace);
+                        GeoModelData.AnimationFile af = resolveEntityOrItemAnims(aSpec, mSpec);
+                        if (af != null && !af.clips().isEmpty()) {
+                            pushNonUiUndo(cur);
+                            List<String> keys = new ArrayList<>(af.clips().keySet());
+                            String idleC = findClipMatch(keys, "idle", "general", "generic", "stand");
+                            String walkC = findClipMatch(keys, "walk", "move", "run", "running");
+                            String atkC = findClipMatch(keys, "attack", "bite", "hit", "roar");
+                            String deathC = findClipMatch(keys, "death", "die", "despawn");
+                            String spawnC = findClipMatch(keys, "spawn", "appear");
+                            if (!idleC.isEmpty()) cur.props.put("idle_animation", idleC);
+                            if (!walkC.isEmpty()) cur.props.put("walk_animation", walkC);
+                            if (!atkC.isEmpty()) cur.props.put("attack_animation", atkC);
+                            if (!deathC.isEmpty()) cur.props.put("death_animation", deathC);
+                            if (!spawnC.isEmpty()) cur.props.put("spawn_animation", spawnC);
+                            nonUiDirty = true;
+                            ClientToasts.push(tr("&aКлипы анимаций автоматически заполнены из .animation.json!",
+                                    "&aAnimation clips auto-mapped from .animation.json!"));
+                        }
+                    }
+                    return true;
+                }
                 case "act:patrol_add_here" -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (cur != null && cur.kind == FeatureKind.PATROL && mc != null && mc.player != null && mc.level != null) {
@@ -7222,6 +7353,40 @@ public final class StudioUniversalEditor {
                         nonUiDirty = true;
                         ClientToasts.push(tr("&aДобавлена точка маршрута #" + cur.listItems.size(),
                                 "&aAdded patrol waypoint #" + cur.listItems.size()));
+                    }
+                    return true;
+                }
+                case "act:patrol_add_post" -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (cur != null && cur.kind == FeatureKind.PATROL && mc != null && mc.player != null && mc.level != null) {
+                        pushNonUiUndo(cur);
+                        double px = Math.round(mc.player.getX() * 10.0) / 10.0;
+                        double py = Math.round(mc.player.getY() * 10.0) / 10.0;
+                        double pz = Math.round(mc.player.getZ() * 10.0) / 10.0;
+                        if (trimOrEmpty(cur.props.get("world")).isEmpty()) {
+                            cur.props.put("world", mc.level.dimension().location().toString());
+                        }
+                        LinkedHashMap<String, String> row = new LinkedHashMap<>();
+                        row.put("pos", trimNum((float) px) + " " + trimNum((float) py) + " " + trimNum((float) pz));
+                        row.put("wait", "3s");
+                        row.put("look", trimNum(Math.round(mc.player.getYRot())) + " " + trimNum(Math.round(mc.player.getXRot())));
+                        cur.listItems.add(row);
+                        activeListItemIdx = cur.listItems.size() - 1;
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                        ClientToasts.push(tr("&6Добавлен пост #" + cur.listItems.size() + " (3с + взгляд)",
+                                "&6Added lookout post #" + cur.listItems.size() + " (3s + look)"));
+                    }
+                    return true;
+                }
+                case "act:patrol_reverse" -> {
+                    if (cur != null && cur.kind == FeatureKind.PATROL && cur.listItems.size() >= 2) {
+                        pushNonUiUndo(cur);
+                        java.util.Collections.reverse(cur.listItems);
+                        activeListItemIdx = cur.listItems.size() - 1 - Math.max(0, Math.min(activeListItemIdx, cur.listItems.size() - 1));
+                        syncActiveListItemToProps(cur);
+                        nonUiDirty = true;
+                        ClientToasts.push(tr("&bПорядок точек маршрута развёрнут", "&bPatrol waypoint order reversed"));
                     }
                     return true;
                 }
@@ -8449,6 +8614,18 @@ public final class StudioUniversalEditor {
         propUndoPushed = false;
         propField.setValue(cur.props.getOrDefault(key, ""));
         refreshPropAutocomplete(cur, key, propField.value());
+    }
+
+    private static String findClipMatch(List<String> clips, String... needles) {
+        for (String needle : needles) {
+            for (String c : clips) {
+                String low = c.toLowerCase(Locale.ROOT);
+                if (low.equals(needle) || low.endsWith("." + needle) || low.endsWith("_" + needle) || low.contains(needle)) {
+                    return c;
+                }
+            }
+        }
+        return "";
     }
 
     private static void launchPatrolFreeCam(ScriptDocument doc, FeatureEntry fe) {

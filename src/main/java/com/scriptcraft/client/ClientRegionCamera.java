@@ -138,6 +138,7 @@ public final class ClientRegionCamera {
     private static final List<PatrolDefinition.Waypoint> patrolPoints = new ArrayList<>();
     private static String patrolMode = PatrolDefinition.MODE_LOOP;
     private static double patrolSpeed = 0.9;
+    private static int patrolWaitSec = 0;
     @Nullable private static PatrolPickCallback patrolCallback = null;
     private static FreeCamEntity camEntity = null;
     private static double camX, camY, camZ;
@@ -195,6 +196,7 @@ public final class ClientRegionCamera {
         regionColor = 0xFFF59E0B;
         patrolMode = PatrolDefinition.normalizeMode(initMode);
         patrolSpeed = Math.max(0.1, Math.min(3.0, initSpeed <= 0 ? 0.9 : initSpeed));
+        patrolWaitSec = 0;
         patrolPoints.clear();
         if (initialPoints != null) {
             patrolPoints.addAll(initialPoints);
@@ -553,17 +555,18 @@ public final class ClientRegionCamera {
                 double wx = hit.getX() + 0.5;
                 double wy = hit.getY() + 1.0;
                 double wz = hit.getZ() + 0.5;
-                int waitTicks = shift ? 60 : 0;
+                int waitTicks = shift ? Math.max(60, patrolWaitSec * 20) : (patrolWaitSec * 20);
                 float ly = Math.round(camYaw * 10f) / 10f;
                 float lp = Math.round(camPitch * 10f) / 10f;
                 patrolPoints.add(new PatrolDefinition.Waypoint(wx, wy, wz, waitTicks, ly, lp, shift));
                 int idx = patrolPoints.size();
                 if (shift) {
-                    ClientToasts.push(tr("&6Точка #" + idx + " (пост 3с, обзор): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
-                            "&6Point #" + idx + " (3s lookout): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
+                    ClientToasts.push(tr("&6Точка #" + idx + " (пост " + (waitTicks / 20) + "с, обзор): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
+                            "&6Point #" + idx + " (" + (waitTicks / 20) + "s lookout): &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
                 } else {
-                    ClientToasts.push(tr("&aТочка #" + idx + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
-                            "&aPoint #" + idx + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
+                    String wt = waitTicks > 0 ? (" (" + (waitTicks / 20) + "s)") : "";
+                    ClientToasts.push(tr("&aТочка #" + idx + wt + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ(),
+                            "&aPoint #" + idx + wt + ": &f" + hit.getX() + " " + (hit.getY() + 1) + " " + hit.getZ()));
                 }
             } else if (event.isUseItem()) {
                 if (!patrolPoints.isEmpty()) {
@@ -681,6 +684,10 @@ public final class ClientRegionCamera {
                 ClientToasts.push(tr("&eОтмена последней точки &7(осталось: " + patrolPoints.size() + ")",
                         "&eUndid last waypoint &7(remaining: " + patrolPoints.size() + ")"));
             }
+        } else if ((key == GLFW.GLFW_KEY_LEFT_BRACKET || key == GLFW.GLFW_KEY_RIGHT_BRACKET) && pickerMode == PickerMode.PATROL_PATH) {
+            patrolWaitSec = Mth.clamp(patrolWaitSec + (key == GLFW.GLFW_KEY_RIGHT_BRACKET ? 1 : -1), 0, 60);
+            ClientToasts.push(tr("&6Пауза на новых точках: &f" + patrolWaitSec + "с",
+                    "&6Wait on new waypoints: &f" + patrolWaitSec + "s"));
         }
     }
 
@@ -692,7 +699,9 @@ public final class ClientRegionCamera {
         event.setCanceled(true);
         double d = event.getScrollDelta();
         long win = mc.getWindow().getWindow();
-        if (!RegionDefinition.CUBOID.equals(shape) && InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT)) {
+        if (pickerMode == PickerMode.PATROL_PATH && InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT)) {
+            patrolWaitSec = Mth.clamp(patrolWaitSec + (d > 0 ? 1 : -1), 0, 60);
+        } else if (!RegionDefinition.CUBOID.equals(shape) && InputConstants.isKeyDown(win, GLFW.GLFW_KEY_LEFT_SHIFT)) {
             sphereRadius = Mth.clamp(sphereRadius + (d > 0 ? 1.0 : -1.0), 1.0, 256.0);
         } else {
             flySpeed = Mth.clamp(flySpeed * (d > 0 ? 1.18 : 0.85), 0.12, 4.0);
@@ -882,6 +891,8 @@ public final class ClientRegionCamera {
                 PatrolDefinition.Waypoint next = pts.get(i + 1);
                 drawLine3d(pose, wp.x(), wp.y() + 0.45, wp.z(),
                         next.x(), next.y() + 0.45, next.z(), argb, alpha);
+                drawSegmentArrow3d(pose, wp.x(), wp.y() + 0.45, wp.z(),
+                        next.x(), next.y() + 0.45, next.z(), 0xFFFDE047, alpha);
             }
         }
         if (pts.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(mode)) {
@@ -889,7 +900,26 @@ public final class ClientRegionCamera {
             PatrolDefinition.Waypoint first = pts.get(0);
             drawLine3d(pose, last.x(), last.y() + 0.45, last.z(),
                     first.x(), first.y() + 0.45, first.z(), 0xFF22C55E, alpha * 0.75f);
+            drawSegmentArrow3d(pose, last.x(), last.y() + 0.45, last.z(),
+                    first.x(), first.y() + 0.45, first.z(), 0xFF4ADE80, alpha * 0.8f);
         }
+    }
+
+    private static void drawSegmentArrow3d(PoseStack pose, double x0, double y0, double z0,
+                                           double x1, double y1, double z1, int argb, float alpha) {
+        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (len < 1.2) return;
+        double ux = dx / len, uy = dy / len, uz = dz / len;
+        // Перпендикуляр в горизонтальной плоскости
+        double hLen = Math.hypot(ux, uz);
+        double px = hLen > 1.0e-4 ? -uz / hLen : 1.0;
+        double pz = hLen > 1.0e-4 ? ux / hLen : 0.0;
+        double mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5, mz = (z0 + z1) * 0.5;
+        double tipX = mx + ux * 0.25, tipY = my + uy * 0.25, tipZ = mz + uz * 0.25;
+        double bX = mx - ux * 0.25, bY = my - uy * 0.25, bZ = mz - uz * 0.25;
+        drawLine3d(pose, tipX, tipY, tipZ, bX + px * 0.24, bY, bZ + pz * 0.24, argb, alpha);
+        drawLine3d(pose, tipX, tipY, tipZ, bX - px * 0.24, bY, bZ - pz * 0.24, argb, alpha);
     }
 
     private static void drawWireBox(PoseStack pose, double x1, double y1, double z1,
@@ -962,18 +992,25 @@ public final class ClientRegionCamera {
         String line1;
         String line3;
         if (pickerMode == PickerMode.PATROL_PATH) {
-            String lastPt = "—";
-            if (!patrolPoints.isEmpty()) {
-                PatrolDefinition.Waypoint lw = patrolPoints.get(patrolPoints.size() - 1);
-                lastPt = String.format(Locale.ROOT, "%.1f %.1f %.1f", lw.x(), lw.y(), lw.z());
+            double totalDist = 0.0;
+            for (int i = 1; i < patrolPoints.size(); i++) {
+                var a = patrolPoints.get(i - 1);
+                var b = patrolPoints.get(i);
+                totalDist += Math.sqrt((b.x() - a.x()) * (b.x() - a.x()) + (b.y() - a.y()) * (b.y() - a.y()) + (b.z() - a.z()) * (b.z() - a.z()));
+            }
+            if (patrolPoints.size() >= 2 && PatrolDefinition.MODE_LOOP.equals(patrolMode)) {
+                var a = patrolPoints.get(patrolPoints.size() - 1);
+                var b = patrolPoints.get(0);
+                totalDist += Math.sqrt((b.x() - a.x()) * (b.x() - a.x()) + (b.y() - a.y()) * (b.y() - a.y()) + (b.z() - a.z()) * (b.z() - a.z()));
             }
             posInfo = tr("Точек: ", "Points: ") + patrolPoints.size()
+                    + String.format(Locale.ROOT, " (%.1fm)", totalDist)
                     + "  |  " + tr("Режим: ", "Mode: ") + patrolMode.toUpperCase(Locale.ROOT)
-                    + "  |  " + tr("Последняя: ", "Last: ") + lastPt;
+                    + "  |  " + tr("Пауза: ", "Wait: ") + patrolWaitSec + "s";
             line1 = tr("📍 3D-маршрут патруля [", "📍 Patrol Path [") + regionId + "] · "
                     + tr("Скор.: ", "Speed: ") + String.format(Locale.ROOT, "%.1fx", flySpeed * 2.0);
-            line3 = tr("ЛКМ: Точка · Shift+ЛКМ: Пост(3с+обзор) · ПКМ: Удалить · R: Режим · Enter/F: Готово · Esc: Отмена",
-                    "LMB: Point · Shift+LMB: Lookout(3s) · RMB: Undo · R: Mode · Enter/F: Confirm · Esc: Cancel");
+            line3 = tr("ЛКМ: Точка · Shift+ЛКМ: Пост · ПКМ: Удал. · [/]: Пауза · R: Режим · Enter/F: Готово · Esc: Отмена",
+                    "LMB: Point · Shift+LMB: Lookout · RMB: Undo · [/]: Wait · R: Mode · Enter/F: Confirm · Esc: Cancel");
         } else if (pickerMode == PickerMode.SCHEMATIC_PASTE) {
             BlockPos bp = hasPos1 ? new BlockPos(p1x, p1y, p1z) : aimPos;
             String pt = bp != null ? (bp.getX() + " " + bp.getY() + " " + bp.getZ()) : "—";

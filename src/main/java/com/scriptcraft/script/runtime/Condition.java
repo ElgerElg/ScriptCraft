@@ -841,6 +841,20 @@ public interface Condition {
         }
     }
 
+    /** Проверки видимости неймтегов и теней (v1.5.9): nametag|shadow of <entity> is [not] hidden|visible [for|from <viewer>]. */
+    record EntityVisibilityHidden(EntityTarget target, boolean shadow, @Nullable Target viewerTarget, boolean negate) implements Condition {
+        @Override
+        public boolean test(ExecutionContext ctx) {
+            net.minecraft.world.entity.Entity e = target.first(ctx);
+            if (e == null) return false;
+            ServerPlayer viewer = viewerTarget != null ? viewerTarget.first(ctx) : ctx.player();
+            boolean hidden = shadow
+                    ? EntityVisibilityManager.isShadowHidden(e, viewer)
+                    : EntityVisibilityManager.isNametagHidden(e, viewer);
+            return hidden != negate;
+        }
+    }
+
     /** Проверки многоместного транспорта (v1.4.4): is driver, is passenger, has free seat, is driven. */
     record VehicleCheck(EntityTarget target, @Nullable EntityTarget vehicleTarget, String mode, boolean negate) implements Condition {
         @Override

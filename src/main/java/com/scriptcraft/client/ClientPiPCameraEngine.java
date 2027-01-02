@@ -71,14 +71,20 @@ import java.util.Map;
 @OnlyIn(Dist.CLIENT)
 @Mod.EventBusSubscriber(modid = ScriptCraft.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientPiPCameraEngine {
-    private static final int MAX_CAPTURES_PER_FRAME = 1;
+    private static final int MAX_CAPTURES_PER_FRAME = 2;
     private static final long IDLE_EVICT_NS = 10_000_000_000L; // 10 сек
     private static final int MAX_FBO_SLOTS = 24;
     private static final float MIRROR_RENDER_DIST = 56.0f;
     private static final float CAMERA_RENDER_DIST = 80.0f;
+    private static final String STUDIO_PREVIEW_KEY = "__studio_preview__";
 
     private static final Map<String, FeedSlot> FEEDS = new HashMap<>();
     private static boolean renderingPiP = false;
+    private static volatile boolean studioLivePreview = true;
+    @Nullable
+    private static volatile CameraElement pendingStudioCam = null;
+    private static volatile long lastStudioReqNs = 0L;
+    private static double mirrorF5CrouchComp = 0.0;
     private static double activeCamX = 0.0;
     private static double activeCamY = 64.0;
     private static double activeCamZ = 0.0;
@@ -233,6 +239,23 @@ public final class ClientPiPCameraEngine {
         return (screenId == null ? "" : screenId.toLowerCase(Locale.ROOT)) + "#" + elementIndex;
     }
 
+    public static boolean isStudioLivePreview() {
+        return studioLivePreview;
+    }
+
+    public static void setStudioLivePreview(boolean enabled) {
+        studioLivePreview = enabled;
+        if (!enabled) {
+            pendingStudioCam = null;
+        }
+    }
+
+    public static void requestStudioPreview(@Nullable CameraElement cam) {
+        if (!studioLivePreview || cam == null) return;
+        pendingStudioCam = cam;
+        lastStudioReqNs = System.nanoTime();
+    }
+
     public static void reset() {
         for (FeedSlot slot : FEEDS.values()) {
             slot.destroy();
@@ -245,6 +268,9 @@ public final class ClientPiPCameraEngine {
         renderScreenId = null;
         renderElementIndex = -1;
         nextCaptureAllowedNs = 0L;
+        pendingStudioCam = null;
+        lastStudioReqNs = 0L;
+        mirrorF5CrouchComp = 0.0;
     }
 
     private record PendingCapture(String key, WorldScreenEntry screen, int elIndex, CameraElement cam,
@@ -260,7 +286,7 @@ public final class ClientPiPCameraEngine {
         if (mc.level == null || mc.player == null || mc.gameRenderer == null || mc.levelRenderer == null) {
             return;
         }
-        if (mc.isPaused() || mc.noRender || ClientWorldScreens.isEmpty()) {
+        if (mc.isPaused() || mc.noRender) {
             return;
         }
         // Не мешаем окну загрузки ресурсов и экранам меню (кроме свободного просмотра)
@@ -273,7 +299,25 @@ public final class ClientPiPCameraEngine {
             lastCleanupNs = nowNs;
             evictUnused(nowNs);
         }
-        // Адаптивный ограничитель по реальному времени кадра — не даём PiP просаживать основной FPS
+
+        // Живое превью элемента «Перспектива» прямо внутри редактора GUI/HUD/3D Studio!
+        CameraElement stCam = pendingStudioCam;
+        if (studioLivePreview && stCam != null && (mc.screen instanceof StudioScreen)
+                && (nowNs - lastStudioReqNs < 350_000_000L)) {
+            FeedSlot stSlot = FEEDS.computeIfAbsent(STUDIO_PREVIEW_KEY, k -> new FeedSlot());
+            stSlot.lastTouchedNs = nowNs;
+            int stFps = Math.max(1, Math.min(20, stCam.fps()));
+            long stInterval = 1_000_000_000L / stFps;
+            if (!stSlot.hasFrame || (nowNs - stSlot.lastCaptureNs) >= stInterval) {
+                captureStudioPreviewFeed(mc, stCam, stSlot, event.renderTickTime, nowNs);
+            }
+            return;
+        }
+
+        if (ClientWorldScreens.isEmpty()) {
+            return;
+        }
+        // Адаптивный ограничитель только при реально тяжёлых кадрах (>10 мс), не душим высокий FPS зеркал!
         if (nowNs < nextCaptureAllowedNs) {
             return;
         }
@@ -331,21 +375,12 @@ public final class ClientPiPCameraEngine {
                 }
                 slot.lastTouchedNs = nowNs;
 
-                // Динамический FPS: вдали и когда наблюдатель стоит на месте — реже обновляем FBO без потери плавности
-                int effFps = Math.max(1, cam.fps());
-                if (distSq > 28.0 * 28.0) {
-                    effFps = Math.min(effFps, 5);
-                } else if (distSq > 14.0 * 14.0) {
-                    effFps = Math.min(effFps, 10);
-                }
-                if (cam.isMirror() && slot.hasFrame && !Double.isNaN(slot.lastViewerX)) {
-                    double mvSq = (playerEye.x - slot.lastViewerX) * (playerEye.x - slot.lastViewerX)
-                            + (playerEye.y - slot.lastViewerY) * (playerEye.y - slot.lastViewerY)
-                            + (playerEye.z - slot.lastViewerZ) * (playerEye.z - slot.lastViewerZ);
-                    if (mvSq < 0.0004) {
-                        // Наблюдатель неподвижен — 12 FPS достаточно для живых мобов/игроков и эмоций в зеркале
-                        effFps = Math.min(effFps, 12);
-                    }
+                // Уважаем заданный пользователем FPS (до 60 FPS вблизи/средней дистанции!) и мягко снижаем лишь на большой дальности
+                int effFps = Math.max(1, Math.min(60, cam.fps()));
+                if (distSq > 44.0 * 44.0) {
+                    effFps = Math.min(effFps, 8);
+                } else if (distSq > 28.0 * 28.0) {
+                    effFps = Math.min(effFps, 15);
                 }
 
                 long intervalNs = 1_000_000_000L / Math.max(1, effFps);
@@ -372,9 +407,9 @@ public final class ClientPiPCameraEngine {
             captureFeed(mc, due.get(i), event.renderTickTime, nowNs);
         }
         long elapsedNs = System.nanoTime() - capStart;
-        // Если захват занял > 3.0 мс, даём основному рендеру передышку, чтобы не было статтеров
-        if (elapsedNs > 3_000_000L) {
-            long cooldown = Math.min(60_000_000L, (elapsedNs * 3L) / 2L);
+        // Даём короткую передышку только если захват реально тяжёлый (> 10 мс), чтобы не душить 30–60 FPS зеркала
+        if (elapsedNs > 10_000_000L) {
+            long cooldown = Math.min(30_000_000L, elapsedNs);
             nextCaptureAllowedNs = System.nanoTime() + cooldown;
         }
     }
@@ -385,6 +420,36 @@ public final class ClientPiPCameraEngine {
             if (mainCamPos != null && mainCamPos.lengthSqr() > 1.0e-4) {
                 return mainCamPos;
             }
+        }
+        return mc.player.getEyePosition(partialTick);
+    }
+
+    /**
+     * Позиция глаз для расчёта отражения плоского зеркала:
+     * при приседании (Shift / {@code Pose.CROUCHING}) НЕ опускает виртуальную камеру зеркала вниз,
+     * чтобы сам игрок реалистично приседал в кадре, а не «приседала камера зеркала».
+     */
+    private static Vec3 getMirrorViewerPosition(Minecraft mc, float partialTick) {
+        if (mc.player == null) return Vec3.ZERO;
+        boolean crouching = mc.player.getPose() == Pose.CROUCHING;
+        double standEye = mc.player.getEyeHeight(Pose.STANDING);
+        double curEye = mc.player.getEyeHeight(mc.player.getPose());
+        double targetComp = crouching ? Math.max(0.0, standEye - curEye) : 0.0;
+
+        if (mc.options.getCameraType() != CameraType.FIRST_PERSON && mc.gameRenderer != null) {
+            Vec3 mainCamPos = mc.gameRenderer.getMainCamera().getPosition();
+            if (mainCamPos != null && mainCamPos.lengthSqr() > 1.0e-4) {
+                mirrorF5CrouchComp += (targetComp - mirrorF5CrouchComp) * 0.35;
+                if (Math.abs(mirrorF5CrouchComp) < 0.001) mirrorF5CrouchComp = 0.0;
+                return new Vec3(mainCamPos.x, mainCamPos.y + mirrorF5CrouchComp, mainCamPos.z);
+            }
+        }
+        mirrorF5CrouchComp = 0.0;
+        if (crouching) {
+            double px = Mth.lerp(partialTick, mc.player.xo, mc.player.getX());
+            double py = Mth.lerp(partialTick, mc.player.yo, mc.player.getY());
+            double pz = Mth.lerp(partialTick, mc.player.zo, mc.player.getZ());
+            return new Vec3(px, py + standEye, pz);
         }
         return mc.player.getEyePosition(partialTick);
     }
@@ -430,7 +495,7 @@ public final class ClientPiPCameraEngine {
 
         if (cam.isMirror()) {
             // === ФИЗИЧЕСКИ ТОЧНОЕ ПЛОСКОЕ ЗЕРКАЛО (Виртуальный отражённый глаз + Off-Axis Frustum) ===
-            Vec3 viewerEye = getViewerCameraPosition(mc, partialTick);
+            Vec3 viewerEye = getMirrorViewerPosition(mc, partialTick);
             float[] ang = ClientWorldScreens.effectiveAngles(screen, viewerEye, nowNs);
             float effYaw = ang[0];
             float effPitch = ang[1];
@@ -857,6 +922,11 @@ public final class ClientPiPCameraEngine {
         FeedSlot slot = (renderScreenId != null && renderElementIndex >= 0)
                 ? FEEDS.get(feedKey(renderScreenId, renderElementIndex))
                 : null;
+        boolean isStudioEditorView = (renderScreenId == null);
+        if (isStudioEditorView && studioLivePreview) {
+            requestStudioPreview(cam);
+            slot = FEEDS.get(STUDIO_PREVIEW_KEY);
+        }
 
         if (slot != null && slot.hasFrame && slot.fbo != null) {
             g.flush();
@@ -896,31 +966,228 @@ public final class ClientPiPCameraEngine {
             com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(bb.end());
 
             // Пост-эффекты видеофильтров (батч-отрисовка сканлайнов в 1 draw call!)
-            if (!cam.filter().isEmpty() || !cam.label().isEmpty()) {
+            if (!cam.filter().isEmpty() || !cam.label().isEmpty() || isStudioEditorView) {
                 g.pose().pushPose();
                 g.pose().translate(0f, 0f, 0.08f);
                 drawFilterOverlay(g, x, y, w, h, cam.filter());
                 if (!cam.label().isEmpty()) {
                     drawCameraBadge(g, font, x, y, w, cam.label(), cam.isMirror());
+                } else if (isStudioEditorView) {
+                    drawCameraBadge(g, font, x, y, w, cam.isMirror() ? "MIRROR" : "LIVE", cam.isMirror());
+                }
+                if (isStudioEditorView && w >= 42 && h >= 22) {
+                    drawBorder(g, x, y, w, h, cam.isMirror() ? 0xAA60A5FA : 0xAA38BDF8);
+                    String specTag = cam.resW() + "x" + cam.resH() + " · " + cam.fps() + "fps";
+                    int sw = font.width(specTag);
+                    if (sw < w - 8) {
+                        g.fill(x + w - sw - 6, y + h - 12, x + w - 2, y + h - 2, 0xAA080D16);
+                        g.drawString(font, specTag, x + w - sw - 4, y + h - 11, 0xFFCBD5E1, false);
+                    }
                 }
                 g.pose().popPose();
             }
         } else {
-            // Заглушка до первого кадра или в превью редактора Студии
+            // Заглушка до первого кадра или при выключенном живом превью в редакторе Студии
             int bg = cam.isMirror() ? 0xDD132238 : 0xEE0B101C;
             g.fill(x, y, x + w, y + h, bg);
             drawBorder(g, x, y, w, h, cam.isMirror() ? 0xAA60A5FA : 0xAA38BDF8);
-            String title = cam.isMirror() ? "◈ MIRROR" : "● LIVE CAM";
+            String title = cam.isMirror() ? "◈ MIRROR" : "● PERSPECTIVE";
             int tw = font.width(title);
             g.drawString(font, title, x + Math.max(4, (w - tw) / 2), y + Math.max(4, h / 2 - 9),
                     cam.isMirror() ? 0xFF93C5FD : 0xFF34D399, true);
             String sub = !cam.label().isEmpty() ? cam.label()
-                    : (cam.isMirror() ? (cam.resW() + "x" + cam.resH())
-                    : String.format(Locale.ROOT, "%.0f, %.0f, %.0f", cam.camX(), cam.camY(), cam.camZ()));
+                    : (cam.resW() + "x" + cam.resH() + " · " + cam.fps() + "fps");
             int sw = font.width(sub);
             if (sw < w - 8 && h >= 28) {
                 g.drawString(font, sub, x + (w - sw) / 2, y + h / 2 + 3, 0xFF94A3B8, false);
             }
+        }
+    }
+
+    /** Безопасный живой захват 3D-превью элемента «Перспектива» для холста редактора Studio (в RenderTickEvent.START). */
+    private static void captureStudioPreviewFeed(Minecraft mc, CameraElement cam, FeedSlot slot, float partialTick, long nowNs) {
+        if (mc.level == null || mc.player == null) return;
+        int fboW = Math.max(96, Math.min(384, cam.resW()));
+        int fboH = Math.max(64, Math.min(256, cam.resH()));
+
+        double cx = cam.camX();
+        double cy = cam.camY();
+        double cz = cam.camZ();
+        float yaw = cam.yaw();
+        float pitch = cam.pitch();
+        boolean forceDisableSmartCull = false;
+
+        if (cam.isMirror()) {
+            String mSrc = cam.camSource();
+            if (CameraElement.MIRROR_POS_SRC.equals(mSrc)) {
+                if (!cam.hasAngles()) {
+                    yaw = mc.player.getYRot() + 180.0f;
+                    pitch = 0f;
+                }
+            } else if (mSrc.startsWith(CameraElement.MIRROR_ENT_PREFIX)) {
+                Entity srcEnt = findEntitySpec(mc, mSrc.substring(CameraElement.MIRROR_ENT_PREFIX.length()));
+                if (srcEnt != null) {
+                    Vec3 ep = srcEnt.getEyePosition(partialTick);
+                    Vec3 lk = srcEnt.getViewVector(partialTick);
+                    cx = ep.x + lk.x * 0.35;
+                    cy = ep.y + lk.y * 0.35;
+                    cz = ep.z + lk.z * 0.35;
+                    if (!cam.hasAngles()) {
+                        yaw = srcEnt.getViewYRot(partialTick);
+                        pitch = srcEnt.getViewXRot(partialTick);
+                    }
+                }
+            } else {
+                // Превью плоского зеркала прямо перед игроком: ставим виртуальную камеру перед игроком и смотрим на него!
+                Vec3 eye = mc.player.getEyePosition(partialTick);
+                Vec3 look = mc.player.getViewVector(partialTick);
+                double horiz = Math.hypot(look.x, look.z);
+                double fx = horiz > 1.0e-4 ? look.x / horiz : 0.0;
+                double fz = horiz > 1.0e-4 ? look.z / horiz : 1.0;
+                double rx = -fz, rz = fx;
+                double ox = CameraElement.MIRROR_OFFSET_SRC.equals(mSrc) ? cam.camX() : 0.0;
+                double oy = CameraElement.MIRROR_OFFSET_SRC.equals(mSrc) ? cam.camY() : 0.0;
+                double oz = CameraElement.MIRROR_OFFSET_SRC.equals(mSrc) ? cam.camZ() : 0.0;
+                cx = eye.x + fx * (2.3 + oz) + rx * ox;
+                cy = eye.y + oy;
+                cz = eye.z + fz * (2.3 + oz) + rz * ox;
+                yaw = cam.hasAngles() ? cam.yaw() : (mc.player.getYRot() + 180.0f);
+                pitch = cam.hasAngles() ? cam.pitch() : 4.0f;
+            }
+            forceDisableSmartCull = true;
+        } else if (!cam.camSource().isEmpty()) {
+            Entity srcEnt = findEntitySpec(mc, cam.camSource());
+            if (srcEnt != null) {
+                Vec3 ep = srcEnt.getEyePosition(partialTick);
+                Vec3 lk = srcEnt.getViewVector(partialTick);
+                cx = ep.x + lk.x * 0.35;
+                cy = ep.y + lk.y * 0.35;
+                cz = ep.z + lk.z * 0.35;
+                if (!cam.hasAngles()) {
+                    yaw = srcEnt.getViewYRot(partialTick);
+                    pitch = srcEnt.getViewXRot(partialTick);
+                }
+            }
+        }
+
+        if (!cam.lookTarget().isEmpty()) {
+            Entity targetEnt = findEntitySpec(mc, cam.lookTarget());
+            if (targetEnt != null) {
+                double tx = Mth.lerp(partialTick, targetEnt.xo, targetEnt.getX());
+                double ty = Mth.lerp(partialTick, targetEnt.yo, targetEnt.getY()) + targetEnt.getBbHeight() * 0.72;
+                double tz = Mth.lerp(partialTick, targetEnt.zo, targetEnt.getZ());
+                double dx = tx - cx, dy = ty - cy, dz = tz - cz;
+                double horiz = Math.sqrt(dx * dx + dz * dz);
+                if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                    yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                    pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+                }
+            }
+        } else if (cam.hasLook()) {
+            double dx = cam.lookX() - cx, dy = cam.lookY() - cy, dz = cam.lookZ() - cz;
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            if (horiz > 1.0e-5 || Math.abs(dy) > 1.0e-5) {
+                yaw = (float) (Mth.atan2(-dx, dz) * Mth.RAD_TO_DEG);
+                pitch = (float) (Mth.atan2(-dy, horiz) * Mth.RAD_TO_DEG);
+            }
+        }
+
+        float aspect = (float) fboW / (float) Math.max(1, fboH);
+        float fovRad = Mth.clamp(cam.fov(), 25.0f, 120.0f) * Mth.DEG_TO_RAD;
+        float distLimit = 44.0f;
+        Matrix4f projMatrix = new Matrix4f().setPerspective(fovRad, aspect, 0.05f, distLimit * 1.8f);
+
+        if (cameraAnchor == null || cameraAnchor.level() != mc.level) {
+            cameraAnchor = new PiPCameraEntity(mc.level);
+        }
+        cameraAnchor.xo = cx;
+        cameraAnchor.yo = cy;
+        cameraAnchor.zo = cz;
+        cameraAnchor.setPosRaw(cx, cy, cz);
+        cameraAnchor.setYRot(yaw);
+        cameraAnchor.yRotO = yaw;
+        cameraAnchor.setXRot(pitch);
+        cameraAnchor.xRotO = pitch;
+
+        slot.ensureSize(fboW, fboH);
+        TextureTarget fbo = slot.fbo;
+        if (fbo == null) return;
+
+        RenderTarget prevTarget = mc.getMainRenderTarget();
+        Entity prevCamera = mc.getCameraEntity();
+        CameraType prevCameraType = mc.options.getCameraType();
+        boolean prevSmartCull = mc.smartCull;
+        HitResult prevHit = mc.hitResult;
+        int prevWinW = mc.getWindow().getWidth();
+        int prevWinH = mc.getWindow().getHeight();
+        Matrix4f prevProj = new Matrix4f(RenderSystem.getProjectionMatrix());
+        VertexSorting prevSort = RenderSystem.getVertexSorting();
+
+        LevelRendererPiPAccessor lrAcc = (mc.levelRenderer instanceof LevelRendererPiPAccessor acc) ? acc : null;
+        PostChain prevTransChain = lrAcc != null ? lrAcc.scriptcraft$getTransparencyChain() : null;
+        PostChain prevEntEffect = lrAcc != null ? lrAcc.scriptcraft$getEntityEffect() : null;
+
+        renderingPiP = true;
+        activeCamX = cx;
+        activeCamY = cy;
+        activeCamZ = cz;
+        activeYaw = yaw;
+        activePitch = pitch;
+        activeFov = cam.fov();
+        activeRenderDist = distLimit;
+        activeProjMatrix = projMatrix;
+        capturingScreenId = null;
+
+        try {
+            if (lrAcc != null) {
+                lrAcc.scriptcraft$setTransparencyChain(null);
+                lrAcc.scriptcraft$setEntityEffect(null);
+            }
+            if (prevCameraType != CameraType.FIRST_PERSON) {
+                mc.options.setCameraType(CameraType.FIRST_PERSON);
+            }
+            ((MinecraftRenderTargetMixin) (Object) mc).scriptcraft$setMainRenderTarget(fbo);
+            mc.getWindow().setWidth(fbo.width);
+            mc.getWindow().setHeight(fbo.height);
+            mc.setCameraEntity(cameraAnchor);
+            mc.smartCull = !forceDisableSmartCull;
+            mc.hitResult = null;
+            mc.gameRenderer.setRenderHand(false);
+
+            fbo.setClearColor(0.04f, 0.06f, 0.10f, 1.0f);
+            fbo.clear(Minecraft.ON_OSX);
+            fbo.bindWrite(true);
+
+            mc.gameRenderer.renderLevel(partialTick, System.nanoTime(), new PoseStack());
+
+            slot.hasFrame = true;
+            slot.lastCaptureNs = nowNs;
+        } catch (Throwable ignored) {
+        } finally {
+            if (mc.levelRenderer instanceof PiPLevelRendererBridge bridge) {
+                bridge.scriptcraft$restorePiPChunks();
+            }
+            renderingPiP = false;
+            activeProjMatrix = null;
+            capturingScreenId = null;
+            mc.gameRenderer.setRenderHand(true);
+            mc.hitResult = prevHit;
+            mc.smartCull = prevSmartCull;
+            mc.setCameraEntity(prevCamera);
+            if (mc.options.getCameraType() != prevCameraType) {
+                mc.options.setCameraType(prevCameraType);
+            }
+            mc.getWindow().setWidth(prevWinW);
+            mc.getWindow().setHeight(prevWinH);
+            ((MinecraftRenderTargetMixin) (Object) mc).scriptcraft$setMainRenderTarget(prevTarget);
+            if (lrAcc != null) {
+                lrAcc.scriptcraft$setTransparencyChain(prevTransChain);
+                lrAcc.scriptcraft$setEntityEffect(prevEntEffect);
+            }
+            prevTarget.bindWrite(true);
+            RenderSystem.setProjectionMatrix(prevProj, prevSort);
+            RenderSystem.getModelViewStack().setIdentity();
+            RenderSystem.applyModelViewMatrix();
         }
     }
 

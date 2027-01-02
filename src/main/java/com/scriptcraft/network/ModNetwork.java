@@ -53,7 +53,8 @@ public final class ModNetwork {
     // 45: v1.5.8 (BodyRotationPacket + ResourceManifestPacket priority + StudioExplorerPacket SET_RESOURCE_PRIORITY & resourcePriorities).
     // 46: v1.5.8 (CameraPathPacket freezeHitbox option).
     // 47: v1.5.8 (KeybindDefsPacket + ClientKeybindSyncPacket + InputPacket KEYBIND_PRESS/RELEASE/HOLD).
-    private static final String PROTOCOL_VERSION = "47";
+    // 48: v1.5.9 (EntityVisibilityPacket for hiding/showing nametags and shadows of players and entities).
+    private static final String PROTOCOL_VERSION = "48";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ScriptCraft.MODID, "main"),
@@ -412,6 +413,11 @@ public final class ModNetwork {
                 .encoder(ClientKeybindSyncPacket::encode)
                 .decoder(ClientKeybindSyncPacket::decode)
                 .consumerMainThread(ClientKeybindSyncPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(EntityVisibilityPacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(EntityVisibilityPacket::encode)
+                .decoder(EntityVisibilityPacket::decode)
+                .consumerMainThread(EntityVisibilityPacket::handle)
                 .add();
 
         // Отдельный канал фазы LOGIN (до загрузки мира): передача таблиц modid:id и ресурсов в кэш с прогресс-баром

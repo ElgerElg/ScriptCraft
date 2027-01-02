@@ -200,6 +200,7 @@ public class StudioScreen extends Screen {
     private int geoBtnX = -1000, geoBtnY, geoBtnW;
     private StudioAutocomplete.Match acMatch;
     private int acSel;
+    private long acSelChangedMs;
     private int acScroll;
     private boolean acTouched;
     private int acX, acY, acW, acH;
@@ -3955,16 +3956,32 @@ public class StudioScreen extends Screen {
     private void renderAutocomplete(GuiGraphics g, int mx, int my, ScriptDocument doc) {
         List<StudioAutocomplete.Item> items = acMatch.items();
         int vis = Math.min(AC_MAX_VIS, items.size());
-        int maxW = 160;
+        int maxW = 220;
         for (StudioAutocomplete.Item item : items) {
-            int badgeW = this.font.width(item.tag()) + 10;
+            int badgeW = 28;
             int lblW = this.font.width(item.label());
-            int hintW = (item.hint() != null && !item.hint().isEmpty()) ? this.font.width(item.hint()) + 14 : 0;
-            maxW = Math.max(maxW, badgeW + lblW + hintW + 18);
+            int hintW = (item.hint() != null && !item.hint().isEmpty()) ? Math.min(130, this.font.width(item.hint()) + 14) : 0;
+            maxW = Math.max(maxW, badgeW + lblW + hintW + 22);
         }
-        acW = Math.min(Math.min(370, Math.max(180, editorW - 14)), maxW);
-        int footerH = 11;
-        acH = vis * 14 + 6 + footerH;
+        int maxAvailW = Math.max(200, Math.min(520, editorW - 14));
+        acW = Math.min(maxAvailW, Math.max(240, maxW));
+
+        acSel = Math.max(0, Math.min(acSel, items.size() - 1));
+        if (acSel < acScroll) {
+            acScroll = acSel;
+        } else if (acSel >= acScroll + vis) {
+            acScroll = acSel - vis + 1;
+        }
+        acScroll = Math.max(0, Math.min(acScroll, Math.max(0, items.size() - vis)));
+
+        // Панель полной подсказки выбранного элемента (полный путь/синтаксис + полное описание без обрезки!)
+        StudioAutocomplete.Item curSel = items.get(acSel);
+        List<String> detailPathLines = wrapAutocompleteLine(curSel.label(), acW - 16, 2);
+        String curHint = curSel.hint() == null ? "" : curSel.hint().strip();
+        boolean showHintLine = !curHint.isEmpty() && !curHint.equalsIgnoreCase(curSel.label());
+        int detailH = 6 + detailPathLines.size() * 9 + (showHintLine ? 10 : 0);
+        int footerH = 12;
+        acH = vis * 14 + 6 + detailH + footerH;
 
         String row = doc.lines.get(Math.max(0, Math.min(doc.lines.size() - 1, doc.line)));
         int cx = textX(row, Math.min(doc.col, row.length()));
@@ -3974,38 +3991,32 @@ public class StudioScreen extends Screen {
         }
         acX = Math.max(editorX + 4, Math.min(cx, editorX + editorW - acW - 8));
         acY = cy;
-        acSel = Math.max(0, Math.min(acSel, items.size() - 1));
-        if (acSel < acScroll) {
-            acScroll = acSel;
-        } else if (acSel >= acScroll + vis) {
-            acScroll = acSel - vis + 1;
-        }
-        acScroll = Math.max(0, Math.min(acScroll, Math.max(0, items.size() - vis)));
 
-        g.fill(acX + 2, acY + 2, acX + acW + 2, acY + acH + 2, 0x77000000);
-        g.fill(acX, acY, acX + acW, acY + acH, 0xF80F1623);
-        border(g, acX, acY, acW, acH, acTouched ? GOLD : ACCENT);
+        NanoVgEngine.nvgDropShadow(g, acX, acY, acW, acH, 6f, 8f, 2f, 0x99000000);
+        NanoVgEngine.nvgFillRoundedGradient(g, acX, acY, acW, acH, 6f, 0xFA121A2A, 0xFA0B101B, false);
+        NanoVgEngine.nvgStrokeRoundedRect(g, acX, acY, acW, acH, 6f, 1.1f, acTouched ? GOLD : ACCENT, 0xFF263650);
 
-        int innerRight = acX + acW - (items.size() > vis ? 6 : 3);
+        int innerRight = acX + acW - (items.size() > vis ? 8 : 4);
+        long nowMs = System.currentTimeMillis();
         for (int v = 0; v < vis; v++) {
             int idx = acScroll + v;
             StudioAutocomplete.Item it = items.get(idx);
             int iy = acY + 3 + v * 14;
             boolean sel = idx == acSel;
-            boolean hot = hover(mx, my, acX + 1, iy, acW - 2, 14);
+            boolean hot = hover(mx, my, acX + 2, iy, acW - 4, 14);
             if (sel || hot) {
-                g.fill(acX + 2, iy, innerRight, iy + 14, sel ? ROW_HOT : ROW);
+                NanoVgEngine.nvgFillRoundedSolid(g, acX + 3, iy, innerRight - (acX + 3), 13.5f, 3.0f, sel ? ROW_HOT : ROW);
                 if (sel) {
-                    g.fill(acX + 2, iy + 1, acX + 4, iy + 13, it.tagColor());
+                    NanoVgEngine.nvgFillRoundedSolid(g, acX + 3, iy + 1.5f, 2.2f, 10.5f, 1.1f, it.tagColor());
                 }
             }
-            // Цветной бейдж категории (EVT / EFF / EXP / CND / GUI / VAR / FUN)
-            int bx = acX + 6;
-            int bw = 22;
-            g.fill(bx, iy + 2, bx + bw, iy + 12, (it.tagColor() & 0x00FFFFFF) | 0x2A000000);
+            // Цветной бейдж категории (EVT / EFF / EXP / CND / GUI / VAR / FUN / SND / TEX / GEO / ANM / ITM)
+            int bx = acX + 7;
+            int bw = 24;
+            NanoVgEngine.nvgFillRoundedSolid(g, bx, iy + 2, bw, 10, 2.5f, (it.tagColor() & 0x00FFFFFF) | 0x2E000000);
             int tw = this.font.width(it.tag());
             g.pose().pushPose();
-            float bScale = tw > 18 ? 18.0f / tw : 0.78f;
+            float bScale = tw > 20 ? 20.0f / tw : 0.78f;
             g.pose().translate(bx + bw / 2.0f, iy + 4.0f, 0);
             g.pose().scale(bScale, bScale, 1.0f);
             g.drawString(this.font, it.tag(), (int) (-tw / 2.0f), 0, it.tagColor(), false);
@@ -4014,41 +4025,120 @@ public class StudioScreen extends Screen {
             int textStart = bx + bw + 5;
             String hint = it.hint();
             int availLblW = innerRight - textStart - 4;
-            if (hint != null && !hint.isEmpty() && availLblW > 130) {
-                String trimmedHint = trim(hint, Math.min(115, availLblW / 3));
+            if (hint != null && !hint.isEmpty() && availLblW > 170) {
+                int maxHintW = Math.min(130, availLblW / 3);
+                String trimmedHint = trim(hint, maxHintW);
                 int hw = this.font.width(trimmedHint);
                 g.drawString(this.font, trimmedHint, innerRight - hw - 3, iy + 3, MUTED, false);
-                availLblW -= (hw + 8);
+                availLblW -= (hw + 10);
             }
-            g.drawString(this.font, trim(it.label(), Math.max(40, availLblW)), textStart, iy + 3, sel ? GOLD : TEXT, false);
+            int lblMaxW = Math.max(48, availLblW);
+            String fullLbl = it.label();
+            int fullW = this.font.width(fullLbl);
+            if (sel && fullW > lblMaxW) {
+                // Плавная бегущая строка для выбранного длинного пути ресурса / шаблона
+                int overflow = fullW - lblMaxW + 14;
+                long elapsed = Math.max(0L, nowMs - acSelChangedMs);
+                long pauseStart = 650L;
+                long scrollMs = Math.max(400L, (overflow * 1000L) / 46L);
+                long pauseEnd = 850L;
+                long cycle = pauseStart + scrollMs + pauseEnd;
+                long phase = elapsed % cycle;
+                float shift = 0f;
+                if (phase > pauseStart) {
+                    if (phase < pauseStart + scrollMs) {
+                        shift = ((phase - pauseStart) / (float) scrollMs) * overflow;
+                    } else {
+                        shift = overflow;
+                    }
+                }
+                g.enableScissor(textStart, iy, textStart + lblMaxW, iy + 14);
+                g.drawString(this.font, fullLbl, textStart - Math.round(shift), iy + 3, GOLD, false);
+                g.disableScissor();
+            } else {
+                g.drawString(this.font, trim(fullLbl, lblMaxW), textStart, iy + 3, sel ? GOLD : TEXT, false);
+            }
         }
 
         // Тонкий интерактивный скроллбар при большом списке совпадений
         if (items.size() > vis) {
             int trackTop = acY + 3;
             int trackH = vis * 14;
-            acSb.draw(g, acX + acW - 5, trackTop, 3, trackH, acScroll, items.size() - vis, vis, mx, my);
+            acSb.draw(g, acX + acW - 6, trackTop, 3, trackH, acScroll, items.size() - vis, vis, mx, my);
         } else {
             acSb.reset();
         }
 
-        // Ненавязчивая нижняя строка-подсказка управления
-        int fy = acY + 3 + vis * 14;
-        g.fill(acX + 1, fy, acX + acW - 1, acY + acH - 1, 0xEE0B101A);
-        g.fill(acX + 1, fy, acX + acW - 1, fy + 1, 0x3338BDF8);
+        // Блок подробной полной подсказки для выбранного пункта (виден весь путь ресурса + полное описание!)
+        int dy = acY + 4 + vis * 14;
+        g.fill(acX + 2, dy, acX + acW - 2, dy + detailH, 0xF0090E18);
+        g.fill(acX + 2, dy, acX + acW - 2, dy + 1, (curSel.tagColor() & 0x00FFFFFF) | 0x66000000);
+        int textY = dy + 3;
+        for (String dl : detailPathLines) {
+            g.drawString(this.font, dl, acX + 8, textY, 0xFFF2F6FC, false);
+            textY += 9;
+        }
+        if (showHintLine) {
+            g.pose().pushPose();
+            g.pose().translate(acX + 8, textY + 1, 0);
+            g.pose().scale(0.84f, 0.84f, 1.0f);
+            g.drawString(this.font, trim(curHint, (int) ((acW - 16) / 0.84f)), 0, 0, 0xFF94A3B8, false);
+            g.pose().popPose();
+        }
+
+        // Нижняя строка-подсказка управления
+        int fy = dy + detailH;
+        g.fill(acX + 2, fy, acX + acW - 2, acY + acH - 2, 0xEE070B13);
+        g.fill(acX + 2, fy, acX + acW - 2, fy + 1, 0x2638BDF8);
         boolean ruFoot = "ru".equals(Messages.language());
         String foot = acTouched
                 ? (ruFoot
                         ? "Tab / Enter — вставить   ↑↓ — выбор   Esc — скрыть   (" + (acSel + 1) + "/" + items.size() + ")"
                         : "Tab / Enter — insert   ↑↓ — select   Esc — hide   (" + (acSel + 1) + "/" + items.size() + ")")
                 : (ruFoot
-                        ? "Tab — вставить   ↑↓ — выбрать   Enter — новая строка"
-                        : "Tab — insert   ↑↓ — select   Enter — new line");
+                        ? "Tab — вставить   ↑↓ — выбрать   Enter — новая строка   (" + (acSel + 1) + "/" + items.size() + ")"
+                        : "Tab — insert   ↑↓ — select   Enter — new line   (" + (acSel + 1) + "/" + items.size() + ")");
         g.pose().pushPose();
-        g.pose().translate(acX + 6, fy + 3, 0);
+        g.pose().translate(acX + 7, fy + 3, 0);
         g.pose().scale(0.75f, 0.75f, 1.0f);
-        g.drawString(this.font, trim(foot, (int) ((acW - 12) / 0.75f)), 0, 0, MUTED, false);
+        g.drawString(this.font, trim(foot, (int) ((acW - 14) / 0.75f)), 0, 0, MUTED, false);
         g.pose().popPose();
+    }
+
+    private List<String> wrapAutocompleteLine(String text, int maxPx, int maxLines) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) {
+            out.add("");
+            return out;
+        }
+        if (this.font.width(text) <= maxPx || maxLines <= 1) {
+            out.add(trim(text, maxPx));
+            return out;
+        }
+        String rem = text;
+        while (!rem.isEmpty() && out.size() < maxLines) {
+            if (out.size() == maxLines - 1 || this.font.width(rem) <= maxPx) {
+                out.add(trim(rem, maxPx));
+                break;
+            }
+            int cut = rem.length();
+            while (cut > 1 && this.font.width(rem.substring(0, cut)) > maxPx) {
+                cut--;
+            }
+            // Пытаемся перенести красиво по разделителю ('/', ':', ' ', '.')
+            int nice = -1;
+            for (int i = cut; i >= Math.max(8, cut - 18); i--) {
+                char ch = rem.charAt(i - 1);
+                if (ch == '/' || ch == ':' || ch == ' ' || ch == '.') {
+                    nice = i;
+                    break;
+                }
+            }
+            int split = nice > 0 ? nice : cut;
+            out.add(rem.substring(0, split));
+            rem = rem.substring(split);
+        }
+        return out;
     }
 
     private void refreshAutocomplete(ScriptDocument doc, boolean manual) {
@@ -4060,6 +4150,7 @@ public class StudioScreen extends Screen {
         int lineIdx = Math.max(0, Math.min(doc.lines.size() - 1, doc.line));
         acMatch = StudioAutocomplete.suggest(doc.lines, lineIdx, doc.col, manual);
         acSel = 0;
+        acSelChangedMs = System.currentTimeMillis();
         acScroll = 0;
         acTouched = manual;
     }
@@ -6480,11 +6571,13 @@ public class StudioScreen extends Screen {
         if (acMatch != null && !acMatch.items().isEmpty()) {
             if (key == GLFW.GLFW_KEY_DOWN) {
                 acSel = (acSel + 1) % acMatch.items().size();
+                acSelChangedMs = System.currentTimeMillis();
                 acTouched = true;
                 return true;
             }
             if (key == GLFW.GLFW_KEY_UP) {
                 acSel = (acSel - 1 + acMatch.items().size()) % acMatch.items().size();
+                acSelChangedMs = System.currentTimeMillis();
                 acTouched = true;
                 return true;
             }

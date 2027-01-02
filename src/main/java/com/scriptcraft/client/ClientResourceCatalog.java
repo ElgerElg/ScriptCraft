@@ -266,11 +266,15 @@ public final class ClientResourceCatalog {
 
         List<Entry> prefixMatches = new ArrayList<>();
         List<Entry> subMatches = new ArrayList<>();
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
         for (Entry e : entries()) {
             if (filter != null && filter != Kind.ALL && e.kind() != filter) {
                 continue;
             }
             String id = e.id();
+            if (!seenIds.add(id.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
             if (colon >= 0) {
                 int ec = id.indexOf(':');
                 if (ec < 0) continue;
@@ -289,6 +293,12 @@ public final class ClientResourceCatalog {
                     subMatches.add(e);
                 }
             }
+        }
+        if (filter == Kind.MODEL_FILE) {
+            java.util.Comparator<Entry> geoFirst = (a, b) -> Boolean.compare(
+                    !a.id().endsWith(".geo.json"), !b.id().endsWith(".geo.json"));
+            prefixMatches.sort(geoFirst);
+            subMatches.sort(geoFirst);
         }
         List<Entry> out = new ArrayList<>(Math.min(limit, prefixMatches.size() + subMatches.size()));
         for (Entry e : prefixMatches) {
