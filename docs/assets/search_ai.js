@@ -734,47 +734,7 @@
    * ВСТРОЕННЫЙ УМНЫЙ СИНТЕЗАТОР SCRIPTCRAFT (SC.AI v3)
    * Настоящий композиционный генератор .sc кода по описанию на RU/EN + память диалога
    * ========================================================================== */
-  var AI_CONF_KEY = "sc-ai-config";
   var aiSession = {};
-
-  const engines = {
-    builtin: { model: "", endpoint: "" },
-    ollama: { model: "qwen2.5-coder:3b", endpoint: "http://localhost:11434/v1/chat/completions" },
-    openai: { model: "gpt-4o-mini", endpoint: "https://api.openai.com/v1/chat/completions" },
-    gemini: { model: "gemini-2.5-flash", endpoint: "" }
-  };
-  let activeConfig;
-  function validEndpoint(value, localOnly) {
-    try {
-      const url = new URL(value);
-      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-      return !url.username && !url.password && !url.search && !url.hash &&
-        (local ? /^https?:$/.test(url.protocol) : !localOnly && url.protocol === "https:");
-    } catch { return false; }
-  }
-  function needsKey(cfg) {
-    return cfg.provider === "gemini" || (cfg.provider === "openai" && !validEndpoint(cfg.endpoint, true));
-  }
-  function configFor(provider, model, endpoint) {
-    if (!Object.hasOwn(engines, provider)) provider = "builtin";
-    const defaults = engines[provider];
-    return { provider, model: model || defaults.model, apiKey: "",
-      endpoint: provider === "openai" && validEndpoint(endpoint) ? endpoint : defaults.endpoint };
-  }
-  function loadAiConfig() {
-    if (activeConfig) return activeConfig;
-    let cfg = {};
-    try { cfg = JSON.parse(localStorage.getItem(AI_CONF_KEY)) || {}; } catch { /* private browsing */ }
-    activeConfig = configFor(cfg.provider, cfg.model, cfg.endpoint);
-    // Do not reuse a key persisted by a previous version.
-    if (needsKey(activeConfig)) activeConfig = configFor("builtin");
-    return activeConfig;
-  }
-  function saveAiConfig(cfg) {
-    activeConfig = cfg;
-    const { provider, model, endpoint } = cfg;
-    try { localStorage.setItem(AI_CONF_KEY, JSON.stringify({ provider, model, endpoint })); } catch { /* in memory */ }
-  }
 
   // Словари сущностей Minecraft для точного понимания русских запросов
   var ITEM_DICT = [
@@ -1670,63 +1630,6 @@
     };
   }
 
-  // Опциональный внешний API (Gemini / OpenAI / Ollama) с подачей RAG-документации
-  async function callExternalLlm(question, cfg, signal) {
-    ensureIndex();
-    var topic = explicitTopic(norm(question).trim());
-    var spec = parseScriptIntent(question, null);
-    var matched = topic ? articleRefs([topic]) : spec ? scriptArticles(spec) : [];
-    var results = SC.Search.searchEntries(question, { withScores: true }).slice(0, 6).map(function (h) { return h.entry; });
-    var hits = Array.from(new Set(matched.concat(results))).slice(0, 6);
-    var exHits = relatedExamples(hits);
-    var ragDocs = hits.map(function (e) {
-      return "### " + SC.tr(e.name) + " (id: " + e.id + ")\nSyntax:\n" + e.syntax.join("\n") +
-        "\nDescription: " + SC.tr(e.desc) + "\nExample:\n" + SC.localizeCode(e.example);
-    }).join("\n\n---\n\n");
-
-    if (cfg.provider === "ollama") ragDocs = ragDocs.slice(0, 6500);
-    var sysPrompt = "You are the official ScriptCraft v" + SC.ver() + " Assistant for Minecraft Forge 1.20.1.\n" +
-      "ScriptCraft uses indentation-based Skript-like .sc syntax (tabs, NEVER JavaScript!). Strictly use ONLY the documented ScriptCraft constructs below.\n" +
-      "Answer in " + (SC.lang === "ru" ? "Russian" : "English") + ". For script requests include a complete ```sc block. " +
-      "For chat commands, settings or explanations use their documented format instead. Ask for missing details if the references are insufficient.\n\n" + ragDocs;
-
-    const headers = { "Content-Type": "application/json" };
-    const gemini = cfg.provider === "gemini";
-    let url = cfg.endpoint, body;
-    if (gemini) {
-      url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(cfg.model) + ":generateContent";
-      headers["x-goog-api-key"] = cfg.apiKey;
-      body = { system_instruction: { parts: [{ text: sysPrompt }] },
-        contents: [{ role: "user", parts: [{ text: question }] }] };
-    } else {
-      if (cfg.apiKey) headers.Authorization = "Bearer " + cfg.apiKey;
-      body = { model: cfg.model, temperature: 0.2,
-        messages: [{ role: "system", content: sysPrompt }, { role: "user", content: question }] };
-    }
-    const response = await fetch(url, {
-      headers, method: "POST", body: JSON.stringify(body), signal, redirect: "error", credentials: "omit"
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const data = await response.json();
-    const raw = gemini
-      ? data.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text).join("\n")
-      : data.choices?.[0]?.message?.content;
-    if (!raw || !raw.trim()) throw new Error("Empty response");
-    return formatLlmResponse(raw, hits.slice(0, 4), exHits);
-  }
-
-  function formatLlmResponse(raw, refs, exRefs) {
-    const match = /```([\w-]*)[ \t]*\r?\n([\s\S]*?)```/.exec(raw);
-    const lang = match && /^(toml|yaml|text)$/i.test(match[1]) ? match[1].toLowerCase() : "sc";
-    const text = match ? raw.replace(match[0], "").trim() : raw;
-    return {
-      text: text || uiText("Ответ модели", "Model response"),
-      code: match ? match[2].trim() : "",
-      codeTitle: lang === "toml" ? "scriptcraft/config.toml" : lang === "sc" ? "ai_script.sc" : lang,
-      codeLang: lang, refs, exRefs
-    };
-  }
-
   function renderRichMarkdown(md) {
     return String(md || "").split(/\n+/).filter(Boolean).map(function (line) {
       var trimmed = line.trim();
@@ -1741,15 +1644,7 @@
     return SC.lang === "ru" ? ruStr : enStr;
   }
 
-  let pendingRequest;
-  function cancelRequest() {
-    if (!pendingRequest) return;
-    pendingRequest.abort();
-    pendingRequest = null;
-    messagesEl.querySelector(".ai-wait")?.remove();
-  }
-
-  var modalEl = null, messagesEl = null, inputEl = null, settingsEl = null;
+  var modalEl = null, messagesEl = null, inputEl = null;
 
   function ensureAiModal() {
     if (modalEl) return;
@@ -1769,26 +1664,8 @@
       '    </div>' +
       '    <div class="ai-head-actions">' +
       '      <button type="button" class="btn" id="ai-reset-btn" title="New dialog">↺</button>' +
-      '      <button type="button" class="btn ai-cfg-btn" id="ai-cfg-toggle" title="Engine Settings">⚙</button>' +
       '      <button type="button" class="btn" data-ai-close="1" aria-label="Close">✕</button>' +
       '    </div>' +
-      '  </div>' +
-      '  <div class="ai-settings" id="ai-settings" hidden>' +
-      '    <div class="ai-cfg-row">' +
-      '      <label for="ai-provider" id="ai-lbl-mode"></label>' +
-      '      <select id="ai-provider">' +
-      '        <option value="builtin"></option><option value="ollama"></option>' +
-      '        <option value="gemini">Google Gemini API</option><option value="openai">OpenAI / OpenRouter</option>' +
-      '      </select>' +
-      '    </div>' +
-      '    <div class="ai-cfg-ext" id="ai-cfg-ext" hidden>' +
-      '      <input type="url" id="ai-endpoint" aria-label="API URL" placeholder="https://api.openai.com/v1/chat/completions">' +
-      '      <div class="ai-cfg-2col">' +
-      '        <input type="text" id="ai-model" aria-label="Model">' +
-      '        <input type="password" id="ai-key" aria-label="API Key" autocomplete="off">' +
-      '      </div>' +
-      '    </div>' +
-      '    <div class="ai-cfg-foot"><small id="ai-cfg-hint"></small><button type="button" class="btn primary" id="ai-cfg-save"></button></div>' +
       '  </div>' +
       '  <div class="ai-body" id="ai-messages"></div>' +
       '  <form class="ai-foot" id="ai-form">' +
@@ -1800,59 +1677,7 @@
 
     messagesEl = document.getElementById("ai-messages");
     inputEl = document.getElementById("ai-input");
-    settingsEl = document.getElementById("ai-settings");
-
-    var provSel = document.getElementById("ai-provider");
-    var extBox = document.getElementById("ai-cfg-ext");
-    var endInp = document.getElementById("ai-endpoint");
-    var modInp = document.getElementById("ai-model");
-    var keyInp = document.getElementById("ai-key");
-
-    function selectEngine(cfg) {
-      provSel.value = cfg.provider;
-      extBox.hidden = cfg.provider === "builtin";
-      endInp.hidden = cfg.provider !== "openai";
-      endInp.value = cfg.endpoint;
-      modInp.value = cfg.model;
-      keyInp.hidden = !["openai", "gemini"].includes(cfg.provider);
-      keyInp.value = cfg.apiKey;
-      refreshAiLabels();
-    }
-    selectEngine(loadAiConfig());
-    provSel.addEventListener("change", function () { selectEngine(configFor(provSel.value)); });
-    endInp.addEventListener("input", function () { keyInp.value = ""; });
-    document.getElementById("ai-cfg-toggle").addEventListener("click", function () {
-      settingsEl.hidden = !settingsEl.hidden;
-      if (!settingsEl.hidden) { selectEngine(loadAiConfig()); provSel.focus(); }
-      else { keyInp.value = ""; inputEl.focus(); }
-    });
-    document.getElementById("ai-cfg-save").addEventListener("click", function () {
-      const provider = provSel.value;
-      const model = modInp.value.trim();
-      const endpoint = endInp.value.trim();
-      function problem(el, message) {
-        el.setCustomValidity(message);
-        el.reportValidity();
-        el.setCustomValidity("");
-      }
-      if (provider === "openai" && !validEndpoint(endpoint))
-        return problem(endInp, uiText("Укажите адрес HTTPS или localhost без параметров.", "Use HTTPS or localhost without query parameters."));
-      if (provider === "ollama" && /(?:-|:)cloud\b/i.test(model))
-        return problem(modInp, uiText("Выберите установленную локальную модель.", "Choose an installed local model."));
-      const cfg = configFor(provider, model, endpoint);
-      if (!keyInp.hidden) cfg.apiKey = keyInp.value.trim();
-      if (needsKey(cfg) && !cfg.apiKey)
-        return problem(keyInp, uiText("Введите ваш ключ API.", "Enter your API key."));
-      cancelRequest();
-      saveAiConfig(cfg);
-      keyInp.value = "";
-      settingsEl.hidden = true;
-      refreshAiLabels();
-      inputEl.focus();
-    });
     document.getElementById("ai-reset-btn").addEventListener("click", function () {
-      cancelRequest();
-      settingsEl.hidden = true;
       aiSession = {};
       messagesEl.innerHTML = "";
       showPrompts();
@@ -1886,28 +1711,9 @@
 
   function refreshAiLabels() {
     if (!modalEl) return;
-    var cfg = loadAiConfig();
     document.getElementById("ai-title").textContent = uiText("Помощник ScriptCraft", "ScriptCraft assistant");
-    const provider = document.getElementById("ai-provider");
-    const selected = provider.value;
-    const builtin = uiText("Встроенный · без сети", "Built-in · offline");
-    provider.querySelector('[value="builtin"]').textContent = builtin;
-    provider.querySelector('[value="ollama"]').textContent = uiText("Ollama · на этом устройстве", "Ollama · on this device");
-    document.getElementById("ai-sub").textContent = cfg.provider === "builtin" ? builtin :
-      (cfg.provider === "ollama" ? "Ollama" : cfg.provider === "gemini" ? "Gemini" : "API") + " · " + cfg.model;
-    document.getElementById("ai-lbl-mode").textContent = uiText("Режим", "Mode");
-    document.getElementById("ai-model").placeholder = uiText("Модель", "Model");
-    document.getElementById("ai-key").placeholder = uiText("Ваш ключ API", "Your API key");
-    document.getElementById("ai-cfg-save").textContent = uiText("Применить", "Apply");
+    document.getElementById("ai-sub").textContent = uiText("Работает без сети", "Works offline");
     document.getElementById("ai-reset-btn").title = uiText("Новый диалог", "New chat");
-    document.getElementById("ai-cfg-toggle").title = uiText("Настройки помощника", "Assistant settings");
-    document.getElementById("ai-cfg-hint").innerHTML = selected === "ollama" ?
-      uiText('Установите <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> и загрузите модель командой <code>ollama pull qwen2.5-coder:3b</code>. В переменных среды задайте <code>OLLAMA_ORIGINS=https://elgerelg.github.io</code> и перезапустите Ollama. Запрос и выдержки из справочника уйдут на <code>localhost:11434</code>.',
-        'Install <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull qwen2.5-coder:3b</code>. Set the environment variable <code>OLLAMA_ORIGINS=https://elgerelg.github.io</code> and restart Ollama. The prompt and reference excerpts go to <code>localhost:11434</code>.') :
-      selected === "builtin" ? uiText("Ищет по справочнику и собирает скрипты по шаблонам. Работает без ключа и никуда не отправляет запросы.",
-        "Looks up syntax and builds scripts from templates. No keys or network requests.") :
-        uiText("Запрос и выдержки из справочника получит выбранный сервис. Указывайте только свой ключ. Ключ действует до перезагрузки страницы.",
-          "Your prompt and reference excerpts go to the selected service. Use your own key. It stays in memory until the page reloads.");
     inputEl.placeholder = uiText("Опишите задачу или уточните запрос…", "Describe your task or refine the prompt…");
     document.getElementById("ai-send").textContent = uiText("Спросить →", "Ask →");
   }
@@ -1968,17 +1774,12 @@
     },
     close: function () {
       if (!modalEl) return;
-      cancelRequest();
-      settingsEl.hidden = true;
-      document.getElementById("ai-key").value = "";
       modalEl.classList.remove("open");
       document.documentElement.classList.remove("ai-open");
     },
     ask: function (question) {
       ensureAiModal();
       if (!modalEl.classList.contains("open")) modalEl.classList.add("open");
-      cancelRequest();
-      settingsEl.hidden = true;
       messagesEl.querySelector(".ai-topics")?.remove();
       var userBubble = document.createElement("div");
       userBubble.className = "ai-msg ai-msg-user";
@@ -1986,35 +1787,6 @@
       messagesEl.appendChild(userBubble);
       messagesEl.scrollTop = messagesEl.scrollHeight;
 
-      var cfg = loadAiConfig();
-      if (cfg.provider !== "builtin") {
-        var waitBubble = document.createElement("div");
-        waitBubble.className = "ai-msg ai-msg-bot ai-wait";
-        waitBubble.textContent = uiText("✦ Собираю скрипт…", "✦ Synthesizing script…");
-        messagesEl.appendChild(waitBubble);
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-        const request = pendingRequest = new AbortController();
-        const timeout = setTimeout(() => request.abort(), 90000);
-        callExternalLlm(question, cfg, request.signal).then(function (ans) {
-          if (pendingRequest !== request) return;
-          waitBubble.remove();
-          appendAnswerBubble(ans);
-        }, function () {
-          if (pendingRequest !== request) return;
-          waitBubble.remove();
-          const fb = generateSmartAnswer(question);
-          const reason = cfg.provider === "ollama"
-            ? uiText("Ollama не ответила. Проверьте запуск модели и OLLAMA_ORIGINS.", "Ollama did not respond. Check the model and OLLAMA_ORIGINS.")
-            : uiText("Не удалось получить ответ. Проверьте модель, ключ и адрес API.", "No response. Check the model, key and API endpoint.");
-          fb.text = reason + uiText(" Отвечает встроенный помощник.", " Showing a built-in answer.") + "\n\n" + fb.text;
-          appendAnswerBubble(fb);
-        }).finally(function () {
-          clearTimeout(timeout);
-          waitBubble.remove();
-          if (pendingRequest === request) pendingRequest = null;
-        });
-        return;
-      }
       appendAnswerBubble(generateSmartAnswer(question));
     }
   };
