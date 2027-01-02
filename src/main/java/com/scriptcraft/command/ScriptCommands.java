@@ -184,7 +184,123 @@ public final class ScriptCommands {
                                                         IntegerArgumentType.getInteger(ctx, "count")))))))
                 // Призыв кастомных 3D-мобов из define entity: /sc summon <id> [x y z]  или  /sc spawn <id> [x y z]
                 .then(buildSummonNode("summon"))
-                .then(buildSummonNode("spawn"));
+                .then(buildSummonNode("spawn"))
+                // Пересчёт небесного и блочного света для уже построенных чанков: /sc relight [radius|all]
+                .then(Commands.literal("relight")
+                        .executes(ctx -> relightChunks(ctx.getSource(), 8, false))
+                        .then(Commands.literal("all")
+                                .executes(ctx -> relightChunks(ctx.getSource(), 0, true)))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(1, 24))
+                                .executes(ctx -> relightChunks(ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "radius"), false))));
+    }
+
+    /**
+     * Полный пересчёт SkyLight + BlockLight для уже загруженных чанков текущего измерения
+     * (чинит старые .mca-чанки с залипшим {@code 15 sky} после правок {@code block_light} / крыш).
+     */
+    private static int relightChunks(CommandSourceStack source, int radius, boolean allLoaded) {
+        net.minecraft.server.level.ServerLevel level = source.getLevel();
+        net.minecraft.server.MinecraftServer server = source.getServer();
+        com.scriptcraft.registry.ScriptBlock.invalidateAllCaches();
+
+        java.util.LinkedHashMap<Long, net.minecraft.world.level.chunk.LevelChunk> targets = new java.util.LinkedHashMap<>();
+        net.minecraft.server.level.ServerChunkCache chunkSource = level.getChunkSource();
+        if (allLoaded) {
+            if (chunkSource.chunkMap instanceof com.scriptcraft.mixin.ChunkMapAccessor acc) {
+                for (net.minecraft.server.level.ChunkHolder holder : acc.scriptcraft$getChunks()) {
+                    net.minecraft.world.level.chunk.LevelChunk lc = holder.getFullChunk();
+                    if (lc != null) {
+                        targets.put(lc.getPos().toLong(), lc);
+                    }
+                }
+            }
+        } else {
+            net.minecraft.core.BlockPos center = net.minecraft.core.BlockPos.containing(source.getPosition());
+            int ccx = center.getX() >> 4;
+            int ccz = center.getZ() >> 4;
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    net.minecraft.world.level.chunk.LevelChunk lc = chunkSource.getChunkNow(ccx + dx, ccz + dz);
+                    if (lc != null) {
+                        targets.put(lc.getPos().toLong(), lc);
+                    }
+                }
+            }
+        }
+
+        if (targets.isEmpty()) {
+            Feedback.fail(source, "relight.none");
+            return 0;
+        }
+
+        java.util.List<net.minecraft.world.level.chunk.LevelChunk> chunks = new java.util.ArrayList<>(targets.values());
+        net.minecraft.server.level.ThreadedLevelLightEngine lightEngine = chunkSource.getLightEngine();
+        int minSec = level.getMinSection() - 1;
+        int maxSec = level.getMaxSection() + 1;
+        long startNs = System.nanoTime();
+        Feedback.ok(source, "relight.start", chunks.size());
+
+        // 1. Обнуляем старые световые секции и заново строим ChunkSkyLightSources по актуальным свойствам блоков
+        for (net.minecraft.world.level.chunk.LevelChunk chunk : chunks) {
+            net.minecraft.world.level.ChunkPos cp = chunk.getPos();
+            chunk.setLightCorrect(false);
+            chunk.initializeLightSources();
+            lightEngine.setLightEnabled(cp, false);
+            for (int sy = minSec; sy <= maxSec; sy++) {
+                net.minecraft.core.SectionPos sp = net.minecraft.core.SectionPos.of(cp, sy);
+                lightEngine.queueSectionData(net.minecraft.world.level.LightLayer.SKY, sp,
+                        new net.minecraft.world.level.chunk.DataLayer());
+                lightEngine.queueSectionData(net.minecraft.world.level.LightLayer.BLOCK, sp,
+                        new net.minecraft.world.level.chunk.DataLayer());
+            }
+            net.minecraft.world.level.chunk.LevelChunkSection[] secs = chunk.getSections();
+            for (int si = 0; si < secs.length; si++) {
+                int secY = level.getSectionYFromSectionIndex(si);
+                lightEngine.updateSectionStatus(net.minecraft.core.SectionPos.of(cp, secY), secs[si].hasOnlyAir());
+            }
+            lightEngine.setLightEnabled(cp, true);
+        }
+
+        // 2. Пересчитываем источники неба и блоков во всех выбранных чанках + на 1-чанковой границе соседей
+        java.util.HashSet<Long> borderNeighbors = new java.util.HashSet<>();
+        for (net.minecraft.world.level.chunk.LevelChunk chunk : chunks) {
+            net.minecraft.world.level.ChunkPos cp = chunk.getPos();
+            lightEngine.propagateLightSources(cp);
+            for (int ox = -1; ox <= 1; ox++) {
+                for (int oz = -1; oz <= 1; oz++) {
+                    if (ox == 0 && oz == 0) continue;
+                    long nKey = net.minecraft.world.level.ChunkPos.asLong(cp.x + ox, cp.z + oz);
+                    if (!targets.containsKey(nKey) && borderNeighbors.add(nKey)) {
+                        net.minecraft.world.level.chunk.LevelChunk nChunk = chunkSource.getChunkNow(cp.x + ox, cp.z + oz);
+                        if (nChunk != null) {
+                            lightEngine.propagateLightSources(nChunk.getPos());
+                        }
+                    }
+                }
+            }
+        }
+
+        lightEngine.tryScheduleUpdate();
+
+        // 3. Барьер: после завершения всех задач потока освещения помечаем чанки на сохранение и шлём клиентам пакеты
+        net.minecraft.world.level.chunk.LevelChunk lastChunk = chunks.get(chunks.size() - 1);
+        lightEngine.initializeLight(lastChunk, true).thenRunAsync(() -> {
+            for (net.minecraft.world.level.chunk.LevelChunk chunk : chunks) {
+                net.minecraft.world.level.ChunkPos cp = chunk.getPos();
+                chunk.setLightCorrect(true);
+                chunk.setUnsaved(true);
+                net.minecraft.network.protocol.game.ClientboundLightUpdatePacket pkt =
+                        new net.minecraft.network.protocol.game.ClientboundLightUpdatePacket(cp, lightEngine, null, null);
+                for (ServerPlayer sp : chunkSource.chunkMap.getPlayers(cp, false)) {
+                    sp.connection.send(pkt);
+                }
+            }
+            long ms = Math.max(1L, (System.nanoTime() - startNs) / 1_000_000L);
+            Feedback.ok(source, "relight.done", chunks.size(), ms);
+        }, server);
+
+        return chunks.size();
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildSummonNode(String literal) {

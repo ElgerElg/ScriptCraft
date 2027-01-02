@@ -64,7 +64,10 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     private static final ChunkRenderTypeSet TRANSLUCENT = ChunkRenderTypeSet.of(RenderType.translucent());
     private static final ChunkRenderTypeSet CUTOUT_AND_TRANSLUCENT = ChunkRenderTypeSet.of(RenderType.cutout(), RenderType.translucent());
     private static final double FACE_EPS = 1.0E-4D;
+    private static final float BOUNDARY_SNAP_EPS = 0.0005f;
     private static final int CACHE_LIMIT = 2048;
+    private static final Map<String, Boolean> FLAT_SHADE_MODEL_CACHE = new ConcurrentHashMap<>();
+    private static volatile int lastFlatCacheGen = -1;
 
     private record CacheKey(
             BlockState state,
@@ -111,9 +114,19 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
     private final BakedModel base;
     private final Map<CacheKey, QuadGroup> quadCache = new ConcurrentHashMap<>();
     private final Map<RollKey, QuadGroup> rolledBaseCache = new ConcurrentHashMap<>();
+    private volatile int localCacheGen = -1;
 
     public DynamicBakedModel(BakedModel base) {
         this.base = base;
+    }
+
+    private void syncCacheGeneration() {
+        int gen = ScriptBlock.cacheGeneration();
+        if (this.localCacheGen != gen) {
+            this.quadCache.clear();
+            this.rolledBaseCache.clear();
+            this.localCacheGen = gen;
+        }
     }
 
     public BakedModel unwrapBase() {
@@ -188,11 +201,22 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (state == null || !(state.getBlock() instanceof ScriptBlock sb)) {
             return base.getQuads(state, side, rand, data, renderType);
         }
+        syncCacheGeneration();
         boolean isPane = sb.isPaneFast();
-        if (data == ModelData.EMPTY && !isPane) {
-            return base.getQuads(state, side, rand, data, renderType);
-        }
         BlockDefinition def = sb.fastDefinition();
+        boolean hasCustomJson = def != null && !def.isGeo() && !def.customModel().isEmpty()
+                && BlockDefinition.SHAPE_CUBE.equals(def.shape());
+        if (data == ModelData.EMPTY && !isPane) {
+            if (!hasCustomJson) {
+                return base.getQuads(state, side, rand, data, renderType);
+            }
+            if (rolledBaseCache.size() > CACHE_LIMIT) {
+                rolledBaseCache.clear();
+            }
+            QuadGroup snapped = rolledBaseCache.computeIfAbsent(new RollKey(state, 0),
+                    k -> buildRolledBase(def, k.state, 0, rand, ModelData.EMPTY));
+            return snapped.get(side);
+        }
         Integer paneMaskObj = data.get(ScriptBlockEntity.PANE_MASK);
         int paneMask = paneMaskObj != null ? paneMaskObj : (2 | 8);
 
@@ -201,7 +225,7 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
 
         CacheKey key = buildCacheKey(state, data, isPane, paneMask, roll);
         if (key == null) {
-            if (roll == 0) {
+            if (roll == 0 && !hasCustomJson) {
                 return base.getQuads(state, side, rand, data, renderType);
             }
             if (rolledBaseCache.size() > CACHE_LIMIT) {
@@ -244,13 +268,15 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         QuadGroup group = new QuadGroup();
         Direction.Axis axis = ScriptBlockShapes.rollAxis(state, def);
         for (Direction side : Direction.values()) {
-            Direction rotatedSide = rotateDirByAxis(side, axis, roll);
+            Direction rotatedSide = roll != 0 ? rotateDirByAxis(side, axis, roll) : side;
             for (BakedQuad q : base.getQuads(state, side, rand, data, null)) {
-                group.add(rotatedSide, transformQuad(q, null, axis, roll));
+                BakedQuad out = roll != 0 ? transformQuad(q, null, axis, roll) : snapQuadBoundaries(q);
+                group.add(rotatedSide, out);
             }
         }
         for (BakedQuad q : base.getQuads(state, null, rand, data, null)) {
-            group.add(null, transformQuad(q, null, axis, roll));
+            BakedQuad out = roll != 0 ? transformQuad(q, null, axis, roll) : snapQuadBoundaries(q);
+            group.add(null, out);
         }
         group.freeze();
         return group;
@@ -424,12 +450,12 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         if (spMode == ScriptBlockEntity.SPLIT_NONE) {
             BakedQuad outQ = sp0 != null
                     ? retextureQuad(rawQuad, sp0, rollAxis, roll)
-                    : (roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : rawQuad);
+                    : (roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : snapQuadBoundaries(rawQuad));
             group.add(cullSide, outQ, tr0);
             return;
         }
         // Переводим в мировое пространство блока (с учётом roll), режем плоскостью coord == 0.5 и красим каждую половину!
-        BakedQuad positioned = roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : rawQuad;
+        BakedQuad positioned = roll != 0 ? transformQuad(rawQuad, null, rollAxis, roll) : snapQuadBoundaries(rawQuad);
         Direction.Axis ax = ScriptBlockEntity.splitAxis(worldFaceDir, spMode);
         int axisIdx = ax == Direction.Axis.X ? 0 : (ax == Direction.Axis.Y ? 1 : 2);
         int[] v = positioned.getVertices();
@@ -546,8 +572,48 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         BakedQuad out = new BakedQuad(v, -1, src.getDirection(), newSprite, src.isShade());
         if (roll != 0) {
             out = transformQuad(out, null, rollAxis, roll);
+        } else {
+            out = snapQuadBoundaries(out);
         }
         return out;
+    }
+
+    /**
+     * Подтягивает микро-дрейф координат из Blockbench (например -0.00377 / 15.99623 -> 0.0 / 16.0 в пределах 0.008px)
+     * ровно к границе ячейки [0.0..1.0], чтобы Minecraft корректно определял внешние грани (faceAligned = true)
+     * и брал освещение из соседней клетки воздуха, а не из самой ячейки модели!
+     */
+    private static BakedQuad snapQuadBoundaries(BakedQuad src) {
+        int[] v = src.getVertices();
+        boolean needsSnap = false;
+        for (int i = 0; i < 4; i++) {
+            int off = i * 8;
+            for (int k = 0; k < 3; k++) {
+                float c = Float.intBitsToFloat(v[off + k]);
+                if ((c != 0.0f && Math.abs(c) < BOUNDARY_SNAP_EPS)
+                        || (c != 1.0f && Math.abs(c - 1.0f) < BOUNDARY_SNAP_EPS)) {
+                    needsSnap = true;
+                    break;
+                }
+            }
+            if (needsSnap) break;
+        }
+        if (!needsSnap) {
+            return src;
+        }
+        int[] nv = v.clone();
+        for (int i = 0; i < 4; i++) {
+            int off = i * 8;
+            for (int k = 0; k < 3; k++) {
+                float c = Float.intBitsToFloat(nv[off + k]);
+                if (Math.abs(c) < BOUNDARY_SNAP_EPS) {
+                    nv[off + k] = 0;
+                } else if (Math.abs(c - 1.0f) < BOUNDARY_SNAP_EPS) {
+                    nv[off + k] = Float.floatToRawIntBits(1.0f);
+                }
+            }
+        }
+        return new BakedQuad(nv, src.getTintIndex(), src.getDirection(), src.getSprite(), src.isShade());
     }
 
     private static void addRotatedElements(QuadGroup out, @Nullable BlockDefinition def, BlockState state, int roll,
@@ -661,6 +727,10 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
             }
             for (int r = 0; r < roll; r++) {
                 rollPointOnce(pos, rollAxis);
+            }
+            for (int k = 0; k < 3; k++) {
+                if (Math.abs(pos[k]) < BOUNDARY_SNAP_EPS) pos[k] = 0.0f;
+                else if (Math.abs(pos[k] - 1.0f) < BOUNDARY_SNAP_EPS) pos[k] = 1.0f;
             }
             v[off] = Float.floatToRawIntBits(pos[0]);
             v[off + 1] = Float.floatToRawIntBits(pos[1]);
@@ -824,9 +894,60 @@ public final class DynamicBakedModel implements IDynamicBakedModel {
         };
     }
 
+    /**
+     * Отключает агрессивное по-вершинное самозатенение (Ambient Occlusion) для плотных многослойных
+     * JSON-моделей со скошенными/повёрнутыми элементами (например плавные угловые клинья из 16+ рёбер),
+     * чтобы ступеньки модели не покрывались тёмными полосами в углах комнат, сохраняя при этом нормальное
+     * направленное освещение стен и потолка.
+     */
+    private static boolean shouldDisableAo(@Nullable BlockState state) {
+        if (state == null || !(state.getBlock() instanceof ScriptBlock sb)) {
+            return false;
+        }
+        int gen = ScriptBlock.cacheGeneration();
+        if (lastFlatCacheGen != gen) {
+            FLAT_SHADE_MODEL_CACHE.clear();
+            lastFlatCacheGen = gen;
+        }
+        BlockDefinition def = sb.fastDefinition();
+        if (def == null || def.isGeo() || def.customModel().isEmpty()
+                || !BlockDefinition.SHAPE_CUBE.equals(def.shape())) {
+            return false;
+        }
+        return FLAT_SHADE_MODEL_CACHE.computeIfAbsent(def.customModel(), ref -> {
+            JsonArray elements = JsonModelHitboxExtractor.resolveElements(ref, 0);
+            if (elements == null || elements.size() < 16) {
+                return false;
+            }
+            for (JsonElement el : elements) {
+                if (el.isJsonObject()) {
+                    JsonObject obj = el.getAsJsonObject();
+                    if (obj.has("rotation") && obj.get("rotation").isJsonObject()) {
+                        JsonObject rot = obj.getAsJsonObject("rotation");
+                        float angle = rot.has("angle") ? rot.get("angle").getAsFloat() : 0f;
+                        if (Math.abs(angle) > 1e-4f) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        });
+    }
+
     @Override
     public boolean useAmbientOcclusion() {
-        return true;
+        return base.useAmbientOcclusion();
+    }
+
+    @Override
+    public boolean useAmbientOcclusion(BlockState state) {
+        return base.useAmbientOcclusion(state) && !shouldDisableAo(state);
+    }
+
+    @Override
+    public boolean useAmbientOcclusion(BlockState state, RenderType renderType) {
+        return base.useAmbientOcclusion(state, renderType) && !shouldDisableAo(state);
     }
 
     @Override

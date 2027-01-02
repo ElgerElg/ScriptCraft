@@ -1188,7 +1188,7 @@ public final class StudioAutocomplete {
         defp("hardness: 2.0", "прочность блока");
         defp("resistance: 6.0", "взрывоустойчивость блока");
         defp("light: 15", "свечение блока (0..15)");
-        defp("block_light: true", "блокировать дневной и блочный свет (true/false/0..15), в т.ч. у неполных 3D-моделей без X-ray багов");
+        defp("block_light: true", "блокировать свет (auto/true/sky/solid/false/0..15): у неполных 3D-моделей true закрывает 100% неба без затемнения внутренних граней");
         defp("facing: horizontal", "поворот блока к игроку");
         defp("tool: pickaxe", "нужный инструмент");
         defp("render: cutout", "прозрачность (solid/cutout/translucent)");

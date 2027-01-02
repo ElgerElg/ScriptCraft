@@ -27,7 +27,10 @@
     "AttributeMapMixin",
     "EntityMovingStructureMixin",
     "ChunkMapMixin",
-    "ChunkMapTrackedEntityMixin"
+    "ChunkMapAccessor",
+    "ChunkMapTrackedEntityMixin",
+    "BlockStateBaseMixin",
+    "LightEngineMixin"
   ],
   "client": [
     "ClientSprintMixin",

@@ -83,6 +83,7 @@ public final class ClientColoredLights {
     private static int tickCounter = 0;
     private static int lastBlockScanTick = -100;
     private static double lastScanX = Double.NaN, lastScanY = Double.NaN, lastScanZ = Double.NaN;
+    private static ClientLevel lastLevel = null;
     private static boolean dirty = true;
 
     private static final int BLOCK_SCAN_RADIUS = 26;
@@ -114,12 +115,18 @@ public final class ClientColoredLights {
 
     public static void reset() {
         SCRIPT_LIGHTS.clear();
+        onRespawn();
+    }
+
+    /** Сбрасывает кэши сканирования блоков при респавне или смене измерения без потери серверного списка SCRIPT_LIGHTS. */
+    public static void onRespawn() {
         CACHED_BLOCK_LIGHTS.clear();
         CACHED_QUADS.clear();
         ACTIVE_AIR_FIELD = new Long2ObjectOpenHashMap<>(0);
         hasActiveLights = false;
         lastBlockScanTick = -100;
         lastScanX = Double.NaN;
+        lastLevel = null;
         dirty = true;
     }
 
@@ -225,6 +232,16 @@ public final class ClientColoredLights {
     public static void clientTick(Minecraft mc) {
         if (mc == null || mc.level == null || mc.player == null) {
             return;
+        }
+        if (mc.level != lastLevel) {
+            CACHED_BLOCK_LIGHTS.clear();
+            CACHED_QUADS.clear();
+            ACTIVE_AIR_FIELD = new Long2ObjectOpenHashMap<>(0);
+            hasActiveLights = false;
+            lastBlockScanTick = -100;
+            lastScanX = Double.NaN;
+            lastLevel = mc.level;
+            dirty = true;
         }
         tickCounter++;
         com.scriptcraft.registry.Bindings.Snapshot snap = com.scriptcraft.registry.Bindings.current();

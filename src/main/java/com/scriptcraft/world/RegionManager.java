@@ -133,6 +133,15 @@ public final class RegionManager {
         sendAtmosphereForPlayer(player, here);
     }
 
+    public static void onRespawn(ServerPlayer player) {
+        if (player == null) return;
+        UUID id = player.getUUID();
+        LAST_SENT_ATMO.remove(id);
+        PLAYER_REGIONS.remove(id);
+        ACTIVE_REGION_MUSIC.remove(id);
+        onLogin(player);
+    }
+
     public static void onQuit(ServerPlayer player) {
         if (player == null) return;
         UUID id = player.getUUID();

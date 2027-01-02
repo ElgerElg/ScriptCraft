@@ -68,6 +68,7 @@ public final class ClientSpotlights {
 
     private static final List<ResolvedSpot> FRAME_SPOTS = new ArrayList<>();
     private static volatile List<ResolvedSpot> SAMPLE_SPOTS = List.of();
+    private static ClientLevel lastLevel = null;
 
     private ClientSpotlights() {
     }
@@ -94,6 +95,13 @@ public final class ClientSpotlights {
         SPOTLIGHTS.clear();
         FRAME_SPOTS.clear();
         SAMPLE_SPOTS = List.of();
+        lastLevel = null;
+    }
+
+    public static void onRespawn() {
+        FRAME_SPOTS.clear();
+        SAMPLE_SPOTS = List.of();
+        lastLevel = null;
     }
 
     public static boolean hasAnyActive() {
@@ -135,6 +143,11 @@ public final class ClientSpotlights {
             return;
         }
         ClientLevel level = mc.level;
+        if (level != lastLevel) {
+            FRAME_SPOTS.clear();
+            SAMPLE_SPOTS = List.of();
+            lastLevel = level;
+        }
         String curDim = level.dimension().location().toString();
         double timeSec = (System.currentTimeMillis() % 86_400_000L) * 0.001;
         boolean firstPerson = mc.options.getCameraType().isFirstPerson();

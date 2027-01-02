@@ -77,6 +77,8 @@ public class ScriptBlockEntity extends BlockEntity {
 
     public transient long clientStartTick = -1L;
     public transient int clientLastSeenSerial = 0;
+    /** Кэш проверки «закрашен ли хамелеон непрозрачным блоком» для мягких AO-теней стен ({@code -1} = не вычислено). */
+    private transient byte opaqueMimicCache = -1;
 
     public ScriptBlockEntity(BlockPos pos, BlockState state) {
         super(ScriptRegistries.SCRIPT_BLOCK_ENTITY.get(), pos, state);
@@ -412,7 +414,51 @@ public class ScriptBlockEntity extends BlockEntity {
         setMimic("", -1);
     }
 
+    /**
+     * Возвращает {@code true}, если блок-хамелеон закрашен хотя бы одной непрозрачной текстурой
+     * (например бетон, камень, доски), а не стеклом/прозрачным блоком — чтобы стены из {@code texture_block}
+     * отбрасывали мягкие ванильные AO-тени в углах помещений.
+     */
+    public boolean hasOpaqueMimic() {
+        byte cached = this.opaqueMimicCache;
+        if (cached >= 0) {
+            return cached == 1;
+        }
+        String sample = this.mimicBlockId;
+        if (sample == null || sample.isEmpty()) {
+            for (int i = 0; i < 6; i++) {
+                if (this.faceMimics[i] != null && !this.faceMimics[i].isEmpty()) {
+                    sample = this.faceMimics[i];
+                    break;
+                }
+                if (this.faceMimics2[i] != null && !this.faceMimics2[i].isEmpty()) {
+                    sample = this.faceMimics2[i];
+                    break;
+                }
+            }
+        }
+        boolean opaque = false;
+        if (sample != null && !sample.isEmpty()) {
+            net.minecraft.resources.ResourceLocation rl =
+                    net.minecraft.resources.ResourceLocation.tryParse(sample.strip().toLowerCase(java.util.Locale.ROOT));
+            if (rl != null) {
+                Block b = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(rl);
+                if (b != null && b != net.minecraft.world.level.block.Blocks.AIR) {
+                    BlockState bs = b.defaultBlockState();
+                    if (b instanceof ScriptBlock otherSb) {
+                        opaque = otherSb.isOpaqueCube(bs) || (otherSb.isFullCubeGeom(bs) && otherSb.effectiveBlockLightBlock(bs) >= 15);
+                    } else {
+                        opaque = bs.canOcclude();
+                    }
+                }
+            }
+        }
+        this.opaqueMimicCache = (byte) (opaque ? 1 : 0);
+        return opaque;
+    }
+
     private void syncMimicChange() {
+        this.opaqueMimicCache = -1;
         syncToClients();
         if (this.level != null && this.level.isClientSide) {
             requestModelDataUpdate();
@@ -655,6 +701,7 @@ public class ScriptBlockEntity extends BlockEntity {
         this.dynamicSignal = tag.contains("ScSignal") ? tag.getInt("ScSignal") : -1;
         this.dynamicCollision = tag.contains("ScCollision") ? tag.getInt("ScCollision") : -1;
         this.roll = tag.contains("ScRoll") ? Math.floorMod(tag.getInt("ScRoll"), 4) : 0;
+        this.opaqueMimicCache = -1;
 
         if (this.level != null && this.level.isClientSide
                 && (!this.mimicBlockId.equals(prevMimic) || this.mimicFace != prevFace || facesChanged || this.roll != prevRoll)) {

@@ -584,7 +584,7 @@ public final class StudioUniversalEditor {
             PropSpec.text("resistance", "Взрывостойкость", "Resistance", "6", "Физика", "Physics", "6"),
             PropSpec.select("sound", "Звук", "Sound Type", new String[]{"stone", "wood", "metal", "glass", "grass", "sand", "wool", "snow"}, "stone", "Физика", "Physics"),
             PropSpec.text("light", "Свет (0..15)", "Light Level", "0", "Освещение", "Lighting", "0..15"),
-            PropSpec.select("block_light", "Блокировать свет", "Block Sunlight", new String[]{"auto", "true", "false", "15", "8", "4", "0"}, "auto", "Освещение", "Lighting"),
+            PropSpec.select("block_light", "Блокировать свет", "Block Sunlight", new String[]{"auto", "true", "sky", "solid", "false", "15", "8", "4", "0"}, "auto", "Освещение", "Lighting"),
             PropSpec.color("light_color", "Цветной свет", "Colored Light", "", "Освещение", "Lighting", "#38BDF8"),
             PropSpec.text("light_radius", "Радиус света", "Light Radius", "", "Освещение", "Lighting", "6.0"),
             PropSpec.text("light_intensity", "Яркость света", "Light Intensity", "1.0", "Освещение", "Lighting", "1.0"),

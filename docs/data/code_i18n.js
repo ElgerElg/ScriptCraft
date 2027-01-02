@@ -1974,7 +1974,10 @@
   "Например: VIP2026": "Example: VIP2026",
   "&7Введите код и нажмите Применить": "&7Enter code and click Apply",
   "&7Перетащите ползунок": "&7Drag the slider",
-  "&7Включить или скрыть интерфейс": "&7Show or hide the interface"
+  "&7Включить или скрыть интерфейс": "&7Show or hide the interface",
+  "Пересчитать свет в радиусе 8 чанков вокруг вас": "Recalculate lighting within an 8-chunk radius around you",
+  "Пересчитать свет в радиусе 12 чанков": "Recalculate lighting within a 12-chunk radius",
+  "Пересчитать свет во всех загруженных чанках текущего измерения": "Recalculate lighting across all loaded chunks in the current dimension"
 };
 
   function lookupEn(s) {

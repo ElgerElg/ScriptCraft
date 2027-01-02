@@ -33,7 +33,11 @@ public final class Messages {
         add("help.help", "&e/%1$s help &7- this help", "&e/%1$s help &7- эта справка");
         add("help.ids", "&e/%1$s ids &7- show which registry id each script block/item got", "&e/%1$s ids &7- какой id в реестре получил каждый блок/предмет скриптов");
         add("help.give", "&e/%1$s give <players> <id> [count] &7- give a script item (mypack:crystal_block)", "&e/%1$s give <игроки> <id> [кол-во] &7- выдать предмет скрипта (mypack:crystal_block)");
+        add("help.relight", "&e/%1$s relight [radius|all] &7- recalculate sky and block lighting for chunks (fixes stale 15 sky)", "&e/%1$s relight [радиус|all] &7- пересчитать свет неба и блоков в чанках (чинит залипший 15 sky)");
         add("help.aliases", "&7Aliases: /scriptcraft, /sc, /script", "&7Синонимы: /scriptcraft, /sc, /script");
+        add("relight.start", "&eRecalculating sky and block lighting for %d chunk(s)...", "&eПересчитываю небесный и блочный свет в чанках: %d...");
+        add("relight.done", "&aRelit %d chunk(s) in %d ms and synced lighting to nearby players", "&aОсвещение пересчитано в %d чанках за %d мс и отправлено игрокам");
+        add("relight.none", "&eNo loaded chunks found to relight", "&eНе найдено загруженных чанков для пересчёта света");
 
         // --- перезагрузка
         add("reload.all", "&aReloaded %d script(s): %d command(s), %d error(s)", "&aПерезагружено скриптов: %d, команд: %d, ошибок: %d");
@@ -631,7 +635,7 @@ public final class Messages {
         return List.of(get("help.header"), get("help.reload", root),
                 get("help.reload_config", root), get("help.reload_resources", root), get("help.reload_one", root),
                 get("help.enable", root), get("help.disable", root), get("help.list", root),
-                get("help.ids", root), get("help.give", root), get("help.help", root),
+                get("help.ids", root), get("help.give", root), get("help.relight", root), get("help.help", root),
                 get("help.aliases"));
     }
 }

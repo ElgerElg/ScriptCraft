@@ -70,8 +70,16 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
             @Nullable BlockDefinition def,
             boolean opaqueNormal,
             boolean opaqueDouble,
-            int lightBlockNormal,
-            int lightBlockDouble,
+            boolean canOccludeNormal,
+            boolean canOccludeDouble,
+            boolean useShapeLightNormal,
+            boolean useShapeLightDouble,
+            boolean fullCubeGeomNormal,
+            boolean fullCubeGeomDouble,
+            int skyLightBlockNormal,
+            int skyLightBlockDouble,
+            int blockLightBlockNormal,
+            int blockLightBlockDouble,
             boolean isGeo,
             boolean isPane,
             boolean isDynamic,
@@ -93,6 +101,10 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         CACHE_GEN.incrementAndGet();
     }
 
+    public static int cacheGeneration() {
+        return CACHE_GEN.get();
+    }
+
     private FastMeta meta() {
         int curGen = CACHE_GEN.get();
         FastMeta m = cachedMeta;
@@ -107,7 +119,8 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
 
     private static FastMeta buildMeta(int gen, @Nullable BlockDefinition def) {
         if (def == null) {
-            return new FastMeta(gen, null, false, false, 0, 0,
+            return new FastMeta(gen, null, false, false, false, false, false, false, false, false,
+                    0, 0, 0, 0,
                     false, false, false, false, false, false, false, true,
                     true, true, false, 0);
         }
@@ -135,16 +148,43 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         boolean opaqueDouble = opaqueNormal || (isDoubleSlab && !isGeo && !isDynamic
                 && BlockDefinition.RENDER_SOLID.equals(def.render()));
 
+        // Полная геометрия 16×16×16 (включая полнокубные хамелеоны вроде texture_block, но НЕ неполные клинья/ступени/плиты)
+        boolean fullCubeGeomNormal = !isGeo && !isGeoHitbox && !def.hasCustomHitbox()
+                && def.customModel().isEmpty() && BlockDefinition.SHAPE_CUBE.equals(def.shape());
+        boolean fullCubeGeomDouble = fullCubeGeomNormal || (isDoubleSlab && !isGeo && !isGeoHitbox
+                && !def.hasCustomHitbox() && def.customModel().isEmpty());
+
+        // Статичные непрозрачные плиты и ступени без явного block_light работают 1-в-1 как ванильные SlabBlock/StairBlock
+        boolean isStaticSolidPartial = !isGeo && !isDynamic && !isGeoHitbox && !def.hasCustomHitbox()
+                && def.customModel().isEmpty() && BlockDefinition.RENDER_SOLID.equals(def.render())
+                && (isDoubleSlab || BlockDefinition.SHAPE_STAIRS.equals(def.shape()));
+
         int explicitLb = def.lightBlock();
-        int lbNormal;
-        int lbDouble;
-        if (explicitLb >= 0) {
-            lbNormal = explicitLb;
-            lbDouble = explicitLb;
+        boolean useShapeLightNormal = isStaticSolidPartial && explicitLb < 0;
+        boolean useShapeLightDouble = false;
+        boolean canOccludeNormal = opaqueNormal || useShapeLightNormal;
+        boolean canOccludeDouble = opaqueDouble;
+
+        int skyLbNormal, blkLbNormal, skyLbDouble, blkLbDouble;
+        if (explicitLb == BlockDefinition.LIGHT_BLOCK_SOLID) {
+            skyLbNormal = 15;
+            blkLbNormal = 15;
+            skyLbDouble = 15;
+            blkLbDouble = 15;
+        } else if (explicitLb >= 0) {
+            skyLbNormal = Math.min(15, explicitLb);
+            skyLbDouble = Math.min(15, explicitLb);
+            // Для полных кубов (обычные блоки и texture_block) block_light: true перекрывает оба канала (15/15).
+            // Для неполных моделей/клиньев/ступеней block_light: true блокирует 100% SkyLight (15),
+            // а BlockLight оставляет на уровне 1, чтобы лампы комнаты ровно освещали внутренние/ступенчатые грани модели!
+            blkLbNormal = (explicitLb >= 15 && !fullCubeGeomNormal) ? 1 : Math.min(15, explicitLb);
+            blkLbDouble = (explicitLb >= 15 && !fullCubeGeomDouble) ? 1 : Math.min(15, explicitLb);
         } else {
             boolean fullTrue = Boolean.TRUE.equals(def.full());
-            lbNormal = (opaqueNormal || fullTrue) ? 15 : 0;
-            lbDouble = (opaqueDouble || fullTrue) ? 15 : 0;
+            skyLbNormal = (opaqueNormal || fullTrue) ? 15 : 0;
+            blkLbNormal = (opaqueNormal || (fullTrue && fullCubeGeomNormal)) ? 15 : (fullTrue ? 1 : 0);
+            skyLbDouble = (opaqueDouble || fullTrue) ? 15 : 0;
+            blkLbDouble = (opaqueDouble || (fullTrue && fullCubeGeomDouble)) ? 15 : (fullTrue ? 1 : 0);
         }
 
         boolean isSimpleCube = !isGeoHitbox && !def.hasCustomHitbox() && !isRoll
@@ -153,7 +193,9 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         // Обычные статичные блоки стен/полов/ступеней/плит работают без BlockEntity -> 0 нагрузки при массовом ломании!
         boolean needsBe = isGeo || isDynamic || isRoll || isHitboxOnAnimate || isPane;
 
-        return new FastMeta(gen, def, opaqueNormal, opaqueDouble, lbNormal, lbDouble,
+        return new FastMeta(gen, def, opaqueNormal, opaqueDouble, canOccludeNormal, canOccludeDouble,
+                useShapeLightNormal, useShapeLightDouble, fullCubeGeomNormal, fullCubeGeomDouble,
+                skyLbNormal, skyLbDouble, blkLbNormal, blkLbDouble,
                 isGeo, isPane, isDynamic, isRoll, isHitboxOnAnimate, isGeoHitbox, isDoubleSlab, isSimpleCube,
                 needsBe, def.collision(), def.gravity(), def.clampedRedstonePower());
     }
@@ -199,7 +241,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
                 .lightLevel(state -> state.getValue(LIGHT))
                 .noOcclusion()
                 .dynamicShape()
-                .isViewBlocking((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state))
+                .isViewBlocking((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isLightSolidCube(state, level, pos))
                 .isSuffocating((state, level, pos) -> state.getBlock() instanceof ScriptBlock sb && sb.isOpaqueCube(state)
                         && sb.meta().collision));
         registerDefaultState(stateDefinition.any()
@@ -233,7 +275,7 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
      * Является ли блок полным непрозрачным кубом (для скрытия граней соседей, удушья и AO-затенения).
      * Значение кэшируется в O(1) и сбрасывается только при смене Bindings / кэша хитбоксов.
      */
-    protected boolean isOpaqueCube(BlockState state) {
+    public boolean isOpaqueCube(BlockState state) {
         FastMeta m = meta();
         if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
             return m.opaqueDouble;
@@ -241,23 +283,81 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
         return m.opaqueNormal;
     }
 
-    /**
-     * Сколько уровней света (0..15) задерживает блок.
-     * Отвязано от {@link #getOcclusionShape}, чтобы неполные 3D-модели и блоки с кастомным хитбоксом
-     * могли полностью перекрывать дневной/небесный свет ({@code block_light: true}) БЕЗ X-ray просвечивания соседей!
-     */
-    protected int effectiveLightBlock(BlockState state) {
+    /** Динамическое значение {@code BlockStateBase#canOcclude()} для {@link com.scriptcraft.mixin.BlockStateBaseMixin}. */
+    public boolean canOccludeDynamic(BlockState state) {
         FastMeta m = meta();
         if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
-            return m.lightBlockDouble;
+            return m.canOccludeDouble;
         }
-        return m.lightBlockNormal;
+        return m.canOccludeNormal;
+    }
+
+    /** Имеет ли блок полную кубическую геометрию 16×16×16 (включая полнокубные хамелеоны вроде {@code texture_block}). */
+    public boolean isFullCubeGeom(BlockState state) {
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.fullCubeGeomDouble;
+        }
+        return m.fullCubeGeomNormal;
+    }
+
+    /**
+     * Должен ли блок отбрасывать ванильную мягкую тень Ambient Occlusion ({@code shadeBrightness = 0.2f}) и перекрывать обзор:
+     * да — для всех обычных полных блоков и для полнокубных хамелеонов с {@code block_light: true}, закрашенных непрозрачным блоком.
+     */
+    public boolean isLightSolidCube(BlockState state, @Nullable BlockGetter level, @Nullable BlockPos pos) {
+        if (isOpaqueCube(state)) {
+            return true;
+        }
+        FastMeta m = meta();
+        if (!isFullCubeGeom(state) || effectiveBlockLightBlock(state) < 15) {
+            return false;
+        }
+        if (m.isDynamic) {
+            return safeBlockEntity(level, pos) instanceof ScriptBlockEntity sbe && sbe.hasOpaqueMimic();
+        }
+        return true;
+    }
+
+    /**
+     * Сколько уровней небесного света (0..15) задерживает блок в {@link net.minecraft.world.level.lighting.SkyLightEngine}.
+     */
+    public int effectiveSkyLightBlock(BlockState state) {
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.skyLightBlockDouble;
+        }
+        return m.skyLightBlockNormal;
+    }
+
+    /**
+     * Сколько уровней блочного света (0..15) задерживает блок в {@link net.minecraft.world.level.lighting.BlockLightEngine}
+     * и в {@link #getLightBlock}. Для неполных моделей с {@code block_light: true} это {@code 1}:
+     * прямой вертикальный небесный столб останавливается в {@code ChunkSkyLightSources}, а лампы помещения
+     * ровно освещают внутренние грани модели вместо провала в чёрный {@code 0}.
+     */
+    public int effectiveBlockLightBlock(BlockState state) {
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.blockLightBlockDouble;
+        }
+        return m.blockLightBlockNormal;
+    }
+
+    protected int effectiveLightBlock(BlockState state) {
+        return effectiveSkyLightBlock(state);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
-        return isOpaqueCube(state) ? Shapes.block() : Shapes.empty();
+        if (isOpaqueCube(state)) {
+            return Shapes.block();
+        }
+        if (useShapeForLightOcclusion(state)) {
+            return getShape(state, level, pos, CollisionContext.empty());
+        }
+        return Shapes.empty();
     }
 
     @Override
@@ -269,22 +369,24 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public boolean useShapeForLightOcclusion(BlockState state) {
-        // Когда блок явно перекрывает свет (block_light: true / 1..15), выключаем световое отсечение по VoxelShape,
-        // чтобы движок света Minecraft применял getLightBlock() ко всей ячейке даже у неполных 3D-моделей!
-        return effectiveLightBlock(state) == 0 && !isOpaqueCube(state);
+        FastMeta m = meta();
+        if (m.isDoubleCapableSlab && state.getValue(PART) == ScriptBlockShapes.PART_DOUBLE) {
+            return m.useShapeLightDouble;
+        }
+        return m.useShapeLightNormal;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public int getLightBlock(BlockState state, BlockGetter level, BlockPos pos) {
-        int lb = effectiveLightBlock(state);
+        int lb = effectiveBlockLightBlock(state);
         return lb >= 15 ? level.getMaxLightLevel() : lb;
     }
 
     @Override
     @SuppressWarnings("deprecation")
     public float getShadeBrightness(BlockState state, BlockGetter level, BlockPos pos) {
-        return isOpaqueCube(state) ? 0.2f : 1.0f;
+        return isLightSolidCube(state, level, pos) ? 0.2f : 1.0f;
     }
 
     @Nullable
@@ -352,7 +454,13 @@ public abstract class ScriptBlock extends Block implements EntityBlock {
     @Override
     @SuppressWarnings("deprecation")
     public boolean propagatesSkylightDown(BlockState state, BlockGetter level, BlockPos pos) {
-        return effectiveLightBlock(state) == 0;
+        if (effectiveSkyLightBlock(state) > 0) {
+            return false;
+        }
+        if (useShapeForLightOcclusion(state)) {
+            return false;
+        }
+        return true;
     }
 
     @Override

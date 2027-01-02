@@ -425,6 +425,9 @@ public final class ServerEvents {
             MOVE_STATE.remove(player.getUUID());
             com.scriptcraft.script.runtime.EntityScaleManager.onRespawnOrClone(player);
             com.scriptcraft.script.runtime.ScriptAttributes.syncEntityAttributes(player);
+            com.scriptcraft.world.RegionManager.onRespawn(player);
+            com.scriptcraft.script.runtime.ColoredLightManager.onLogin(player);
+            com.scriptcraft.script.runtime.SpotlightManager.onLogin(player);
             ScriptLoader.fireEvent(ScriptEvent.RESPAWN, player);
         }
     }

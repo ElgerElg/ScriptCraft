@@ -342,7 +342,14 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         return hitbox != null && !hitbox.isBlank() && !isGeoHitbox();
     }
 
-    /** Разбор свойства {@code block_light}: auto (-1), true (15), false (0) или уровень 0..15. */
+    /** Специальное значение {@code block_light: solid / all}: блокирует и небесный (15), и блочный (15) свет даже на неполных моделях. */
+    public static final int LIGHT_BLOCK_SOLID = 16;
+
+    /**
+     * Разбор свойства {@code block_light}:
+     * {@code auto} (-1), {@code true}/{@code sky} (15 — 100% SkyLight, а на полных кубах также 100% BlockLight),
+     * {@code solid}/{@code all} (16 — жёстко 15/15 даже на неполных моделях), {@code false} (0) или уровень 0..15.
+     */
     public static int parseLightBlock(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return -1;
@@ -350,7 +357,8 @@ public record BlockDefinition(String id, @Nullable String displayName, float har
         String s = raw.replace("\"", "").strip().toLowerCase(Locale.ROOT);
         return switch (s) {
             case "auto", "default" -> -1;
-            case "true", "yes", "on", "full", "solid", "opaque", "block" -> 15;
+            case "true", "yes", "on", "sky", "skylight", "block" -> 15;
+            case "solid", "all", "full", "opaque" -> LIGHT_BLOCK_SOLID;
             case "false", "no", "off", "none", "transparent", "pass" -> 0;
             default -> {
                 try {

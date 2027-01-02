@@ -286,6 +286,22 @@ public final class ClientEvents {
         ClientResources.onClientLoggingIn();
     }
 
+    /** После смерти/респавна или смены измерения сбрасываем локальные кэши освещения и пересобираем видимые чанки. */
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        com.scriptcraft.registry.ScriptBlock.invalidateAllCaches();
+        ClientColoredLights.onRespawn();
+        ClientSpotlights.onRespawn();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.execute(() -> {
+                if (mc.levelRenderer != null) {
+                    mc.levelRenderer.allChanged();
+                }
+            });
+        }
+    }
+
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientLoadScreenRenderer.resetJoinState();
